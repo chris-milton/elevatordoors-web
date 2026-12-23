@@ -1,12 +1,12 @@
 'use strict';
 
-// GAL's LWZ-2 clutch with its zone lock, and the door operator's drive arm,
-// which turns the clutch's cam.
+// GAL's LWZ-2 clutch with its zone lock, and the door operator's drive arms,
+// which work the doors and turn the clutch's cam.
 //
 // From GAL's LWZ-2 instruction manual and MOVFR installation manual:
 // how the parts work on each other, what each has done by every quarter inch
-// of the car door's travel, the clearances, and the arms' lengths for a 42
-// in. center opening. The plate's and vanes' proportions are scaled from the
+// of the car door's travel, the clearances, and the arms' lengths for 42 in.
+// openings. The plate's and vanes' proportions are scaled from the
 // manual's figures. Weights, springs' loads and the zone lock's small levers
 // are this simulation's own.
 //
@@ -19,57 +19,90 @@ const Inch = 0.0254, Degree = Math.PI / 180;
 // A stop's push for a penetration and the speed it grows at, never pulling.
 const stop = (depth, rate, stiffness, damping) => (depth > 0 ? Math.max(0, stiffness * depth + damping * rate) : 0);
 
-// The drive arm: an aluminum arm on a pivot on the car's header, its upper end
-// swung by the drive pulley's crank through the connecting link, its lower end
-// working the door through the clutch link. So the clutch link's angle is
-// settled by where the door is.
+// A drive arm: an aluminum arm on a pivot on the car's header, swung by the
+// drive pulley's crank through the connecting link, its lower end working the
+// door through the clutch link. So the clutch link's angle is settled by where
+// the door is.
+//
+// Across is from where the door's leading edge stands shut: for a
+// center-opening door's left panel, whose arm is the right one's mirrored, out
+// to the left.
 class DriveArm {
-  static Crank = 5.375 * Inch;
-  static Lower = 25.5 * Inch;
-  static Upper = 12 * Inch;
-  static ClutchLink = 6 * Inch;
-  static Pivot = [28.25 * Inch, 8.625 * Inch];
-  static Pulley = [0, 19.2 * Inch];
-  static CrankShut = 15 * Degree;
+  static Kinds = {
+    // Center opening: the panel with the clutch, and the other, whose link is
+    // on the crank's far end (its hole 1/4 in. to the side) and works a plain
+    // bracket on its door.
+    clutch: { crank: 5.375, lower: 25.5, upper: 12, clutchLink: 6, pivot: [28.25, 8.625], pulley: [0, 19.2], hubAt: 9.375, crankShut: 15, way: 1 },
+    driven: { crank: 5.0625, lower: 25.5, upper: 11.5, clutchLink: 6, pivot: [28.25, 8.625], pulley: [0, 19.2], hubAt: 9.375, crankShut: -17.83, way: -1 },
+    // Side opening, one speed or two: the connecting link takes the arm below
+    // its pivot, 20 in. down its 46.
+    side: { crank: 9.4375, lower: 46, upper: -20, clutchLink: 10, pivot: [43.5, 23], pulley: [9.75, 17.4], hubAt: 8.875, crankShut: 173, way: 1, camSet: -1.4 },
+  };
   static LinkShut = 20 * Degree;
-  static HubAt = 9.375 * Inch;
-  // The clutch's hub hangs where the clutch link, the door shut, stands at
-  // 20° (GAL's table has it 15 in. down; this comes to 15.2).
-  static HubDown = (() => {
-    const across = DriveArm.Pivot[0] - DriveArm.HubAt - DriveArm.ClutchLink * Math.cos(DriveArm.LinkShut);
-    return Math.sqrt(DriveArm.Lower ** 2 - across ** 2) + DriveArm.ClutchLink * Math.sin(DriveArm.LinkShut) - DriveArm.Pivot[1];
-  })();
-  // And the connecting link is as long as that asks of it (29.34 in., where
-  // GAL's table has 29 3/8).
-  static Link = (() => {
-    const { Pivot, Upper, Crank, CrankShut, Pulley } = DriveArm;
-    const lean = Math.atan2(Pivot[1] + DriveArm.HubDown - DriveArm.ClutchLink * Math.sin(DriveArm.LinkShut),
-                            Pivot[0] - DriveArm.HubAt - DriveArm.ClutchLink * Math.cos(DriveArm.LinkShut));
-    return Math.hypot(Pivot[0] + Upper * Math.cos(lean) - Pulley[0] - Crank * Math.cos(CrankShut),
-                      Pivot[1] + Upper * Math.sin(lean) - Pulley[1] - Crank * Math.sin(CrankShut));
-  })();
 
-  constructor() { this.turn(0); }
+  constructor(kind = 'clutch') {
+    const k = DriveArm.Kinds[kind];
+    this.kind = kind;
+    for (const name of ['crank', 'lower', 'upper', 'clutchLink', 'hubAt']) this[name] = k[name] * Inch;
+    this.pivot = k.pivot.map((v) => v * Inch);
+    this.pulley = k.pulley.map((v) => v * Inch);
+    this.crankShut = k.crankShut * Degree;
+    this.way = k.way;
+    // The clutch's hub hangs where the clutch link, the door shut, stands at
+    // 20°. GAL's tables have it 15 in. down, or 19 for a side-opening door;
+    // this comes to 15.2 and 18.9.
+    const across = this.pivot[0] - this.hubAt - this.clutchLink * Math.cos(DriveArm.LinkShut);
+    const fall = Math.sqrt(this.lower ** 2 - across ** 2);
+    this.hubDown = fall + this.clutchLink * Math.sin(DriveArm.LinkShut) - this.pivot[1];
+    // And the connecting link is as long as that asks of it: within 1/16 in.
+    // of GAL's 29 3/8 in., or 34 3/8.
+    const lean = Math.atan2(fall, across);
+    this.link = Math.hypot(this.pivot[0] + this.upper * Math.cos(lean) - this.pulley[0] - this.crank * Math.cos(this.crankShut),
+                           this.pivot[1] + this.upper * Math.sin(lean) - this.pulley[1] - this.crank * Math.sin(this.crankShut));
+    // The clutch cam is set, on any arm, for the close vane to stand 1/8 in.
+    // short of the rollers with the car door 5/8 in. from closed.
+    this.camSet = (k.camSet || 0) * Degree;
+    // How far round the crank would have the door all the way out.
+    let lo = 1, hi = Math.PI;
+    for (let k = 0; k < 60; ++k) {
+      const mid = 0.5 * (lo + hi);
+      if (this.turn(mid).doorRate > 0) lo = mid;
+      else hi = mid;
+    }
+    this.most = lo;
+    this.turn(0);
+  }
 
   // The crank so far round from shut: where that puts the door and the clutch
   // link, and how fast each moves with it.
   turn(psi) {
-    const { Crank, Lower, Upper, ClutchLink, Pivot, Pulley, CrankShut, HubAt, HubDown, Link } = DriveArm;
-    const phi = CrankShut + psi;
-    const kx = Pulley[0] + Crank * Math.cos(phi), ky = Pulley[1] + Crank * Math.sin(phi);
-    const dx = kx - Pivot[0], dy = ky - Pivot[1], d = Math.hypot(dx, dy);
-    const lean = Math.atan2(dy, dx) - Math.acos((Upper * Upper + d * d - Link * Link) / (2 * Upper * d));
+    const { crank, lower, upper, clutchLink, pivot, pulley, link } = this;
+    const phi = this.crankShut + this.way * psi, cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+    const kx = pulley[0] + crank * cosPhi, ky = pulley[1] + crank * sinPhi;
+    const dx = kx - pivot[0], dy = ky - pivot[1], d = Math.hypot(dx, dy);
+    const lean = Math.atan2(dy, dx) - Math.acos((upper * upper + d * d - link * link) / (2 * upper * d));
     const c = Math.cos(lean), s = Math.sin(lean);
-    const ex = Pivot[0] + Upper * c - kx, ey = Pivot[1] + Upper * s - ky;
-    const leanRate = (Crank * (ey * Math.cos(phi) - ex * Math.sin(phi))) / (Upper * (ey * c - ex * s));
-    const rise = (Pivot[1] - Lower * s + HubDown) / ClutchLink;
-    this.link = Math.asin(rise);
-    const across = Math.cos(this.link);
-    this.linkRate = (-Lower * c * leanRate) / (ClutchLink * across);
-    this.lean = lean;
-    this.door = Pivot[0] - Lower * c - ClutchLink * across - HubAt;
-    this.doorRate = Lower * s * leanRate + ClutchLink * rise * this.linkRate;
+    const ex = pivot[0] + upper * c - kx, ey = pivot[1] + upper * s - ky;
+    const leanRate = (this.way * crank * (ey * cosPhi - ex * sinPhi)) / (upper * (ey * c - ex * s));
+    const rise = (pivot[1] - lower * s + this.hubDown) / clutchLink;
+    this.angle = Math.asin(rise);
+    const across = Math.cos(this.angle);
+    this.angleRate = (-lower * c * leanRate) / (clutchLink * across);
+    this.lean = lean < -Math.PI ? lean + 2 * Math.PI : lean;
+    this.door = pivot[0] - lower * c - clutchLink * across - this.hubAt;
+    this.doorRate = lower * s * leanRate + clutchLink * rise * this.angleRate;
     return this;
+  }
+
+  // How far round the crank has the door so far open.
+  turned(open) {
+    let lo = 0, hi = this.most;
+    for (let k = 0; k < 80; ++k) {
+      const mid = 0.5 * (lo + hi);
+      if (this.turn(mid).door < open) lo = mid;
+      else hi = mid;
+    }
+    return 0.5 * (lo + hi);
   }
 }
 
@@ -186,7 +219,7 @@ class Clutch {
     return past <= 0 ? CatchTop : past * slope < TabLipRise ? CatchTop + past * slope : 1;
   }
 
-  constructor() { this.arm = new DriveArm(); }
+  constructor(arm = new DriveArm()) { this.arm = arm; }
 
   // Shut, all settled.
   reset(settings) {
@@ -209,7 +242,7 @@ class Clutch {
   }
 
   // How far the cam has turned from shut, less how far it was set down.
-  get camTurned() { return DriveArm.LinkShut - this.arm.link - this.camDown; }
+  get camTurned() { return DriveArm.LinkShut - this.arm.angle - this.arm.camSet - this.camDown; }
   // How far the close vane's edge stands back from all the way out.
   get drawnBack() { return Clutch.EdgeOut - Clutch.edgeOut(this.swing); }
   get sensingOut() { return Clutch.hangOut(this.hang); }
@@ -291,7 +324,7 @@ class Clutch {
     const held = C.camSwing(turned), slope = held > -0.05 ? (C.camSwing(turned + step) - C.camSwing(turned - step)) / (2 * step) : 0;
     this.camTorque = stop(held - swing, -this.swingV, SwingStiffness, SwingStopDamping);
     onVane += this.camTorque;
-    this.onCrank = this.camTorque * slope * this.arm.linkRate;
+    this.onCrank = this.camTorque * slope * this.arm.angleRate;
 
     // The retracting arm, the coupler and the locking rod. The arm pushes the
     // rod up solidly; the rod draws the arm up through the coupler's spring.

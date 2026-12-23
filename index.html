@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Doors 3D</title>
-<meta name="claude:search" content="A 3D physics simulation of a center-opening elevator entrance. Open, close and cycle the doors, turn the view, scroll in on the interlock, and switch between a GAL clutch and an Otis 6940A. Shows the door operator, crank arm, vanes, rollers and hoistway door lock working, with readings and adjustments beside them. An elevator door simulator.">
+<meta name="claude:search" content="A 3D physics simulation of an elevator entrance and cab, with center-opening, single-slide or two-speed telescoping doors. Open, close and cycle the doors, turn the view, scroll in on the interlock, and switch between a GAL clutch and an Otis 6940A. Shows the GAL MOVFR door operator, crank, drive arms, vanes, rollers and hoistway door lock working, with readings and adjustments beside them. An elevator door simulator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="A 3D physics simulation of a center-opening elevator entrance: the door operator, clutch and interlock, working.">
+<meta name="description" content="A 3D physics simulation of an elevator entrance: center-opening, single-slide and two-speed doors, with the door operator, clutch and interlock working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M6 6h8v20H6zM18 6h8v20h-8z' fill='%23b9c2cc'/%3E%3Cpath d='M15 6h2v20h-2z' fill='%23f0c46a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -24,7 +24,8 @@
     </div>
     <div class="group" role="group" aria-label="Show">
       <button type="button" data-show="labels" title="Part labels (A)">Labels</button>
-      <button type="button" data-show="phantom" title="See through the car door (V)">See-through</button>
+      <button type="button" data-show="phantom" title="See through the car door and the cab’s front (V)">See-through</button>
+      <button type="button" data-show="cab" title="The car’s cab (U)">Cab</button>
       <button type="button" data-show="walls" title="Hoistway wall (Z)">Wall</button>
     </div>
     <button type="button" id="whole" title="The whole entrance (0)">Whole entrance</button>
@@ -44,6 +45,13 @@
     <button type="button" id="help-open" title="F1">Keys</button>
   </div>
   <div id="lamps"></div>
+
+  <h2 id="entrance-heading">The entrance</h2>
+  <select id="entrance" aria-labelledby="entrance-heading">
+    <option value="center">Center opening</option>
+    <option value="single">Single slide</option>
+    <option value="two">Two-speed</option>
+  </select>
 
   <h2 id="interlock-heading">The clutch and interlock</h2>
   <select id="equipment" aria-labelledby="interlock-heading">
@@ -94,7 +102,7 @@
 
   <h2>Faults</h2>
   <div id="faults-switches"></div>
-  <p class="note">A 42 in. center-opening entrance, 7 ft high. The GAL clutch’s workings and settings and its operator’s arm lengths follow GAL’s manuals, and its proportions are scaled from their figures. Springs, weights and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+  <p class="note">A 42 in. entrance, 7 ft high. The GAL clutch’s and operator’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -102,6 +110,7 @@
   <dl id="keys"></dl>
 </dialog>
 
+<script src="js/entrance.js"></script>
 <script src="js/clutch.js"></script>
 <script src="js/mechanism.js"></script>
 <script src="js/control.js"></script>
@@ -109,6 +118,9 @@
 <script src="js/doors.js"></script>
 <script src="js/shapes.js"></script>
 <script src="js/renderer.js"></script>
+<script src="js/look.js"></script>
+<script src="js/operator.js"></script>
+<script src="js/cab.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/camera.js"></script>
 <script src="js/labels.js"></script>

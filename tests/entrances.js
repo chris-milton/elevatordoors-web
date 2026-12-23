@@ -1,0 +1,186 @@
+'use strict';
+
+// Each kind of doors, with either interlock: that they run, lock and close as
+// gently as the elevator code asks, that the second panel goes with the first,
+// and that the operator's board and arms are as GAL's MOVFR manual has them.
+function EntranceTests(test, check) {
+  const Inches = 39.3701, FootPounds = 1 / 1.35582, Pounds = 1 / 4.44822;
+  const near = (value, want, slack, what) => check(Math.abs(value - want) <= slack, `${what} is ${value.toFixed(3)}, not ${want}`);
+  const fitted = (equipment, kind) => {
+    const doors = new Doors();
+    doors.fit(equipment, kind.key);
+    return doors;
+  };
+  const settle = (doors, limit) => {
+    let t = 0;
+    for (; t < limit && doors.running; t += 0.02) doors.frame(0.02);
+    return t;
+  };
+
+  for (const kind of Entrance.all) for (const equipment of ['gal', 'otis']) {
+    const name = `${kind.name}, ${equipment === 'gal' ? 'GAL' : 'Otis'}`;
+    test(`${name}: a cycle opens all the way, closes, locks and comes to rest`, () => {
+      const doors = fitted(equipment, kind), m = doors.mechanism;
+      doors.cycle();
+      check(doors.command === 'cycle', 'the command is not a cycle');
+      let widest = 0, edge = 0;
+      for (let t = 0; t < 14 && doors.running; t += 0.02) {
+        doors.frame(0.02);
+        widest = Math.max(widest, m.car[0]);
+        edge = Math.max(edge, m.clutch.edgeForce || 0);
+      }
+      check(!doors.running && doors.sim.doorsProved && doors.command === 'close', 'it did not finish closed, locked and at rest');
+      check(widest > kind.travel - 0.0127 && widest < kind.travel + 0.01, `it opened to ${(widest * Inches).toFixed(2)} in.`);
+      check(edge === 0 && doors.control.stalls === 0 && doors.control.reversals === 0, 'the clutch struck a roller, or the doors stalled');
+      const { openTime, closeTime } = doors.sim.measures;
+      check(openTime > 1.5 && openTime < 3.2 && closeTime > 2 && closeTime < 5, `opened in ${openTime.toFixed(2)} s and closed in ${closeTime.toFixed(2)}`);
+      return `open in ${openTime.toFixed(2)} s, closed in ${closeTime.toFixed(2)} s`;
+    });
+
+    test(`${name}: closes within the code’s 7.4 ft·lbf and 30 lbf as it is set to start`, () => {
+      const doors = fitted(equipment, kind);
+      doors.cycle();
+      settle(doors, 14);
+      const energy = doors.sim.measures.averageEnergy * FootPounds;
+      check(energy > 1 && energy <= 7.37, `${energy.toFixed(1)} ft·lbf at the average closing speed`);
+      doors.open();
+      doors.advance(4);
+      doors.setLightCurtain(false);
+      doors.setObstruction('gauge');
+      doors.close();
+      doors.advance(4);
+      const force = doors.sim.measures.gaugeForce * Pounds;
+      check(force > 10 && force <= 30, `${force.toFixed(1)} lbf on the gauge`);
+      return `${energy.toFixed(1)} ft·lbf, ${force.toFixed(1)} lbf`;
+    });
+  }
+
+  test('The slow panels go half as far as the fast ones, all the way, and all of them shut', () => {
+    const doors = fitted('gal', Entrance.two), m = doors.mechanism;
+    let worst = 0;
+    doors.cycle();
+    for (let k = 0; k < 900; ++k) {
+      doors.advance(0.01);
+      worst = Math.max(worst, Math.abs(m.car[0] - 2 * m.car[1]), Math.abs(m.hatch[0] - 2 * m.hatch[1]));
+    }
+    check(worst < 0.004, `a slow panel is ${(worst * 1000).toFixed(1)} mm out of its place`);
+    check(Math.abs(m.hatch[1]) < 0.001 && Math.abs(m.car[1]) < 0.001 && m.hatchContact, 'a slow panel is not shut');
+    // Covering the opening, shut, and all behind the slow panel open.
+    const slowAt = Entrance.two.width - 0.028;
+    check(slowAt + Entrance.two.width > Entrance.Opening + 0.0127, 'the two panels do not cover the opening');
+    return `within ${(worst * 1000).toFixed(2)} mm`;
+  });
+
+  // Something this heavy, brought in too fast, would show here first.
+  test('No kind of door arrives hard: the rollers and links are not overworked', () => {
+    const said = [];
+    for (const kind of Entrance.all) {
+      const doors = fitted('gal', kind), m = doors.mechanism;
+      let roller = 0, link = 0;
+      doors.cycle();
+      for (let k = 0; k < 5000; ++k) {
+        doors.advance(0.002);
+        roller = Math.max(roller, m.frontForce, m.rearForce);
+        link = Math.max(link, Math.abs(m.linkForce));
+      }
+      check(roller < 520 && link < 420, `${kind.name}: ${(roller * Pounds).toFixed(0)} lbf on a roller, ${(link * Pounds).toFixed(0)} on the link`);
+      said.push(`${kind.key} ${(roller * Pounds).toFixed(0)}`);
+    }
+    return `at most, in lbf: ${said.join(', ')}`;
+  });
+
+  test('A hand in the way opens every kind of door again, by the light curtain and without it', () => {
+    for (const kind of Entrance.all) for (const curtain of [true, false]) {
+      const doors = fitted('gal', kind), m = doors.mechanism;
+      doors.setLightCurtain(curtain);
+      doors.open();
+      doors.advance(3.5);
+      doors.close();
+      doors.advance(1);
+      doors.setObstruction('hand');
+      let least = 9;
+      for (let k = 0; k < 500 && doors.control.reversals === 0; ++k) doors.advance(0.01);
+      check(doors.control.reversals === 1, `${kind.name}: the doors never reversed`);
+      for (let k = 0; k < 100; ++k) { doors.advance(0.01); least = Math.min(least, m.car[0]); }
+      check(least > kind.hand - 0.02, `${kind.name}: the doors closed to ${(least * Inches).toFixed(2)} in. with a hand there`);
+    }
+  });
+
+  test('A locked hoistway door of any kind can’t be pulled open; with the key it can, and the closer shuts it', () => {
+    for (const kind of Entrance.all) for (const equipment of ['gal', 'otis']) {
+      const doors = fitted(equipment, kind), m = doors.mechanism, name = `${kind.name}, ${equipment}`;
+      doors.moveCar(24);
+      doors.advance(8);
+      doors.hold('pry', true);
+      doors.advance(1.5);
+      check(m.hatch[0] * Inches < 0.4, `${name}: pulled ${(m.hatch[0] * Inches).toFixed(2)} in. open`);
+      doors.hold('key', true);
+      doors.advance(3);
+      check(m.hatch[0] * Inches > 18, `${name}: with the key it opened only ${(m.hatch[0] * Inches).toFixed(2)} in.`);
+      doors.release();
+      doors.advance(9);
+      check(m.hatch[0] < 0.001 && m.doorLock, `${name}: the closer did not shut and lock it`);
+    }
+  });
+
+  test('Hanging other doors keeps what was adjusted, and brings the rest of its own', () => {
+    const doors = new Doors();
+    doors.set('nudging', 12);
+    doors.open();
+    doors.advance(1);
+    doors.setEntrance('two');
+    check(doors.mechanism.car[0] === 0 && doors.sim.doorsProved, 'the doors are not shut');
+    check(doors.get('nudging') === 12, 'the nudging speed was lost');
+    check(doors.get('highOpen') === 32 && doors.get('highClose') === 18, 'the two-speed doors run at the center-opening ones’ speeds');
+    doors.setEntrance('center');
+    check(doors.get('nudging') === 12 && doors.get('highOpen') === 45, 'back again, the settings are not as they were');
+    doors.reset();
+    check(doors.mechanism.entrance.key === 'center' && doors.get('nudging') === 9, 'reset kept a setting');
+  });
+
+  test('The MOVFR’s cams change the speed where its manual sets them', () => {
+    const said = [];
+    for (const kind of Entrance.all) {
+      const doors = fitted('gal', kind), m = doors.mechanism, seen = {};
+      for (const way of ['open', 'close']) {
+        doors[way]();
+        let zone = '';
+        for (let k = 0; k < 6000 && (k < 1100 || doors.control.state === (way === 'open' ? 'opening' : 'closing')); ++k) {
+          doors.advance(1e-3);
+          if (doors.control.zone !== zone) seen[`${way} ${(zone = doors.control.zone)}`] = m.car[0] * Inches;
+        }
+      }
+      // How far open the car door is at each change.
+      const full = kind.travel * Inches;
+      near(seen['open HSO'], 0.5, 0.12, `${kind.name}: out of slow start opening`);
+      near(seen['open MSO'], 0.75 * full, 0.15, `${kind.name}: to medium speed opening`);
+      near(full - seen['open FSO'], 4, 0.15, `${kind.name}: final speed opening, from open,`);
+      near(seen['close FSC'], 4, 0.3, `${kind.name}: final speed closing`);
+      said.push(`${kind.key} ${['open HSO', 'open MSO', 'open FSO', 'close FSC'].map((k) => seen[k].toFixed(1)).join('/')}`);
+    }
+    return said.join(', ');
+  });
+
+  test('The operator’s arms come to the lengths in GAL’s tables for 42 in. openings', () => {
+    const degrees = 180 / Math.PI, said = [];
+    for (const [kind, hub, link, entrance] of [['clutch', 15, 29.375, 'center'], ['driven', 15, 29.375, 'center'], ['side', 19, 34.375, 'single']]) {
+      const m = new Mechanism(), arm = new DriveArm(kind);
+      m.fit('gal', entrance);
+      near(arm.hubDown * Inches, hub, 0.3, `${kind}: the hub below the top of the opening`);
+      near(arm.link * Inches, link, 0.1, `${kind}: the connecting link`);
+      near(arm.turn(0).angle * degrees, 20, 0.01, `${kind}: the clutch link, shut,`);
+      const open = arm.turn(m.psiOpen);
+      check(Math.abs(open.angle * degrees) < 10, `${kind}: the clutch link, open, is ${(open.angle * degrees).toFixed(1)}° from level`);
+      near(open.door * Inches, m.entrance.travel * Inches, kind === 'driven' ? 0.25 : 0.01, `${kind}: the door open`);
+      check(open.door >= m.entrance.travel - 0.0127, `${kind}: its door does not clear the opening`);
+      near(arm.turn(arm.turned(0.3)).door, 0.3, 1e-9, `${kind}: the door put at 0.3 m`);
+      // The rates against the places themselves.
+      for (let psi = 0.02; psi < m.psiOpen; psi += 0.1) {
+        const d = 1e-6, a = { ...arm.turn(psi - d) }, b = { ...arm.turn(psi + d) }, here = arm.turn(psi);
+        check(Math.abs((b.door - a.door) / (2 * d) - here.doorRate) < 1e-6 && Math.abs((b.angle - a.angle) / (2 * d) - here.angleRate) < 1e-5, `${kind}: the rates are wrong at ${psi.toFixed(2)}`);
+      }
+      said.push(`${kind} hub ${(arm.hubDown * Inches).toFixed(1)}, link ${(arm.link * Inches).toFixed(2)} in.`);
+    }
+    return said.join('; ');
+  });
+}

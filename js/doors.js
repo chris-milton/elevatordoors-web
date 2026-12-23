@@ -80,13 +80,14 @@ const Doors = (() => {
       this.wake();
     }
 
-    // Fitting the other equipment leaves the doors shut and locked, at rest,
-    // and the settings as they were.
-    setEquipment(key) {
-      if (key === this.mechanism.equipment) return;
+    // Fitting other equipment, or other doors, leaves them shut and locked, at
+    // rest, and what was adjusted as it was.
+    setEquipment(key) { this.fit(key, this.mechanism.entrance.key); }
+    setEntrance(key) { this.fit(this.mechanism.equipment, key); }
+    fit(equipment, entrance) {
+      if (equipment === this.mechanism.equipment && entrance === this.mechanism.entrance.key) return;
       const power = this.sim.power;
-      this.mechanism.setEquipment(key);
-      this.sim.reset();
+      this.sim.fit(equipment, entrance);
       this.sim.power = power;
       this.cycling = false;
       this.wake();
@@ -138,10 +139,11 @@ const Doors = (() => {
       this.onchange();
     }
 
-    // Everything back as it was at the start. The equipment fitted stays.
+    // Everything back as it was at the start. The equipment and doors fitted
+    // stay.
     reset() {
       this.mechanism.configure(Mechanism.defaults());
-      this.control.configure(Control.defaults());
+      this.control.configure(Control.defaults(this.mechanism));
       this.sim.reset();
       this.cycling = false;
       this.wake();

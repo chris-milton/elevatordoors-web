@@ -14,14 +14,20 @@ class Simulation {
 
   constructor() {
     this.mechanism = new Mechanism();
-    this.control = new Control();
+    this.control = new Control(this.mechanism);
+    this.reset();
+  }
+
+  // Other equipment, or other doors, shut and at rest.
+  fit(equipment, entrance = this.mechanism.entrance.key) {
+    this.mechanism.fit(equipment, entrance);
+    this.control.fit(this.mechanism);
     this.reset();
   }
 
   // Shut and locked, at rest, a close called for.
   reset() {
     this.mechanism.reset();
-    this.control.slowStartCam = this.mechanism.equipment === 'gal' ? Control.ZoneLockCam : Control.SlowStartCam;
     this.control.reset();
     this.power = true;
     // The last cycle's measurements, negative where there is none.
@@ -96,10 +102,11 @@ class Simulation {
       if (before === 'closing') measures.stallForce = m.obstructionForce;
     }
 
-    // The code zone, on the car door's clutch panel.
+    // The code zone, on the car door's leading panel.
+    const CarOpen = m.entrance.travel;
     if (now === 'closing' && this.closeStart >= 0) {
       const x = m.car[0];
-      if (this.zoneStart < 0 && x <= Mechanism.CarOpen - Simulation.CodeMargin) this.zoneStart = t;
+      if (this.zoneStart < 0 && x <= CarOpen - Simulation.CodeMargin) this.zoneStart = t;
       if (this.zoneStart >= 0 && this.zoneEnd < 0) {
         this.zonePeak = Math.max(this.zonePeak, m.kineticEnergy);
         if (x <= Simulation.CodeMargin) this.zoneEnd = t;
@@ -109,7 +116,7 @@ class Simulation {
     if (this.closeStart >= 0 && now === 'closed' && m.doorLock) {
       measures.closeTime = t - this.closeStart;
       if (this.zoneStart >= 0 && this.zoneEnd > this.zoneStart) {
-        const v = (Mechanism.CarOpen - 2 * Simulation.CodeMargin) / (this.zoneEnd - this.zoneStart);
+        const v = (CarOpen - 2 * Simulation.CodeMargin) / (this.zoneEnd - this.zoneStart);
         measures.averageSpeed = v;
         measures.averageEnergy = 0.5 * m.movingMass * v * v;
         measures.peakEnergy = this.zonePeak;
@@ -119,7 +126,7 @@ class Simulation {
     }
   }
 
-  // The door lock, gate switch and left hoistway panel's contact all made:
+  // The door lock, gate switch and other hoistway panel's contact all made:
   // the car could run.
   get doorsProved() {
     const m = this.mechanism;

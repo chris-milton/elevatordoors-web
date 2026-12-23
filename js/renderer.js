@@ -49,6 +49,7 @@ class Part {
     this.local = Matrix.identity();
     this.world = this.local;
     this.visible = true;
+    this.airy = false;  // casts no shadow, nor does what is on it
     if (parent) parent.children.push(this);
   }
   put(material, ...shapes) {
@@ -150,6 +151,12 @@ const Renderer = (() => {
       } else if (uPattern == 5) {
         // Wood, along x.
         albedo *= 0.75 + 0.5 * noise(vec2(vLocal.x * 5.0, vLocal.y * 240.0 + 6.0 * noise(vLocal.xz * 9.0)));
+      } else if (uPattern == 6) {
+        // Wood-grained laminate, its grain up and down.
+        float a = vLocal.x + vLocal.z;
+        a += 0.012 * noise(vec2(a * 5.0, vLocal.y * 1.6));
+        float fine = smoothstep(0.7, 0.15, fwidth(a) * 420.0);
+        albedo *= 0.72 + 0.3 * noise(vec2(a * 34.0, vLocal.y * 0.7)) + 0.2 * noise(vec2(a * 130.0, vLocal.y * 1.4)) + 0.16 * mix(0.5, noise(vec2(a * 420.0, vLocal.y * 5.0)), fine);
       }
 
       // An edge eased within a pixel or so shines no more sharply than a
@@ -352,18 +359,19 @@ const Renderer = (() => {
     // What there is to draw: solid, in phantom, and lines alone.
     gather(root, phantom) {
       const solid = [], ghost = [], ink = [];
-      const visit = (part, world) => {
+      const visit = (part, world, airy) => {
         if (!part.visible) return;
+        airy = airy || part.airy;
         part.world = Matrix.times(world, part.local);
         for (const [material, shape] of part.shapes) {
-          const item = { material, shape, world: part.world };
+          const item = { material, shape, world: part.world, airy };
           if (material.ink) ink.push(item);
           else if (material.phantom && phantom) ghost.push(item);
           else solid.push(item);
         }
-        for (const child of part.children) visit(child, part.world);
+        for (const child of part.children) visit(child, part.world, airy);
       };
-      visit(root, Matrix.identity());
+      visit(root, Matrix.identity(), false);
       return { solid, ghost, ink };
     }
 
@@ -409,7 +417,7 @@ const Renderer = (() => {
       gl.polygonOffset(1.5, 2);
       gl.useProgram(this.shade.p);
       gl.uniformMatrix4fv(this.shade.u.uView, false, light);
-      this.drawAll(this.shade, solid);
+      this.drawAll(this.shade, solid.filter((item) => !item.airy));
       gl.disable(gl.POLYGON_OFFSET_FILL);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

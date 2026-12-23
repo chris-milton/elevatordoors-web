@@ -2,7 +2,11 @@
 
 {
   const results = [];
+  // All of them, or every so many, so that several pages can share the work.
+  const [, part = 1, parts = 1] = (new URLSearchParams(location.search).get('part') || '').match(/^(\d+)\/(\d+)$/) || [];
+  let count = 0;
   const test = (name, body) => {
+    if (count++ % parts !== part - 1) return;
     try {
       const note = body();
       results.push({ name, ok: true, note: note || '' });
@@ -39,8 +43,7 @@
   for (const s of Recorded.scenarios) {
     test(`Matches the Windows app (${s.equipment}): ${s.name}`, () => {
       const sim = new Simulation();
-      sim.mechanism.setEquipment(s.equipment);
-      sim.reset();
+      sim.fit(s.equipment, 'center');
       let next = 0, worst = 0, worstAt = '';
       for (let k = 0; k < s.samples.length; ++k) {
         for (let tick = 10 * k; tick < 10 * k + 10; ++tick) {
@@ -77,19 +80,6 @@
     return done();
   };
 
-  for (const equipment of ['gal', 'otis']) {
-    test(`A cycle opens, dwells, closes, locks and comes to rest (${equipment})`, () => {
-      const doors = new Doors();
-      doors.setEquipment(equipment);
-      doors.cycle();
-      check(doors.command === 'cycle', 'the command is not a cycle');
-      check(until(doors, 6, () => doors.control.state === 'open'), 'never opened');
-      check(until(doors, 12, () => !doors.running), 'never came to rest');
-      check(doors.sim.doorsProved && doors.command === 'close', 'not closed and locked');
-      check(doors.sim.measures.closeTime > 0, 'the close was not timed');
-    });
-  }
-
   test('Fitting the other interlock shuts the doors and keeps the settings', () => {
     const doors = new Doors();
     doors.set('highOpen', 60);
@@ -102,9 +92,9 @@
     check(doors.mechanism.equipment === 'otis' && doors.get('highOpen') === 45, 'reset lost the interlock or kept the setting');
   });
 
-  test('The Otis gripping roller holds the hoistway door to the car door without play', () => {
+  for (const kind of Entrance.all) test(`The Otis gripping roller holds the hoistway door to the car door without play (${kind.name})`, () => {
     const doors = new Doors();
-    doors.setEquipment('otis');
+    doors.fit('otis', kind.key);
     doors.open();
     let least = 1, most = -1;
     until(doors, 5, () => {
@@ -149,6 +139,7 @@
   });
 
   ClutchTests(test, check);
+  EntranceTests(test, check);
   ShapeTests(test, check);
 
   const failed = results.filter((r) => !r.ok).length;

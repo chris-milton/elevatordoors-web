@@ -11,6 +11,8 @@ class Camera {
   constructor() {
     this.aspect = 1;
     this.covered = 0;  // of its height
+    // The middle of the entrance, and how far it goes from there.
+    this.frame = { middle: [0, 1.42], wide: 1.62, high: 1.88 };
     this.now = { target: [0, 1.52, 0.05], turn: 0.5, rise: 0.13, distance: 7 };
     this.goal = this.copy(this.now);
     this.still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -30,15 +32,17 @@ class Camera {
   // covers the top of it.
   get home() {
     const t = Math.tan(Renderer.FieldOfView / 2);
-    const distance = Math.max(1.88 / (t * (1 - this.covered)), 1.62 / (t * this.aspect));
-    return { target: [0, 1.42 + this.covered * distance * t, 0.05], distance };
+    const { middle, wide, high } = this.frame, distance = Math.max(high / (t * (1 - this.covered)), wide / (t * this.aspect));
+    return { target: [middle[0], middle[1] + this.covered * distance * t, 0.05], distance };
   }
   get zoomed() { return this.goal.distance < 0.97 * this.home.distance; }
 
-  resize(aspect, covered = 0) {
+  // The view's shape, or what is to be seen in it, is not what it was.
+  resize(aspect, covered = 0, frame = this.frame) {
     const zoomed = this.zoomed;
     this.aspect = aspect;
     this.covered = covered;
+    this.frame = frame;
     if (!zoomed) {
       Object.assign(this.goal, this.home);
       this.now = this.copy({ ...this.now, ...this.home });
@@ -73,7 +77,7 @@ class Camera {
     const { turn, rise } = this.now;
     const right = [Math.cos(turn), 0, -Math.sin(turn)];
     const up = [-Math.sin(rise) * Math.sin(turn), Math.cos(rise), -Math.sin(rise) * Math.cos(turn)];
-    const limits = [[-1.4, 1.4], [-0.3, 3.1], [-1.2, 0.8]];
+    const { middle, wide } = this.frame, limits = [[middle[0] - wide, middle[0] + wide], [-0.3, 3.1], [-1.2, 1.5]];
     for (const v of [this.goal, this.now])
       v.target = v.target.map((t, i) => Math.min(limits[i][1], Math.max(limits[i][0], t - right[i] * dx - up[i] * dy)));
   }
