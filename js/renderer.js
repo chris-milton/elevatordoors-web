@@ -218,6 +218,8 @@ const Renderer = (() => {
     void main() {}`;
 
   // How far away what is under the pointer is, in four bytes.
+  // As far as the pointer can pick a point out.
+  const Reach = 64;
   const Range = `#version 300 es
     precision highp float;
     in vec3 vPoint, vLocal;
@@ -225,7 +227,7 @@ const Renderer = (() => {
     uniform vec3 uEye;
     out vec4 color;
     void main() {
-      float d = clamp(length(vPoint - uEye) / 32.0, 0.0, 0.999999);
+      float d = clamp(length(vPoint - uEye) / ${Reach}.0, 0.0, 0.999999);
       vec4 p = fract(d * vec4(1.0, 255.0, 65025.0, 16581375.0));
       color = p - p.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
     }`;
@@ -258,9 +260,14 @@ const Renderer = (() => {
 
   return class Renderer {
     static FieldOfView = (30 * Math.PI) / 180;
+    // What there is to light: its middle, how far the shadows reach from there
+    // and through it, how far back the whole of it is seen from, and how far
+    // it goes on behind what is looked at. A bigger scene sets its own room.
+    static Entrance = { middle: [0, 1.35, 0], radius: 2.6, deep: 6, whole: 3, beyond: 9 };
 
     constructor(canvas) {
       this.canvas = canvas;
+      this.room = Renderer.Entrance;
       this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
       if (!this.gl) throw new Error('WebGL 2 is not available');
       this.start();
@@ -376,7 +383,7 @@ const Renderer = (() => {
     }
 
     view(camera, width, height) {
-      const near = Math.max(0.01, camera.distance * 0.04), far = camera.distance + 9;
+      const near = Math.max(0.01, camera.distance * 0.04), far = camera.distance + this.room.beyond;
       return Matrix.times(Matrix.perspective(Renderer.FieldOfView, width / height, near, far), Matrix.look(camera.eye, camera.target, [0, 1, 0]));
     }
 
@@ -399,15 +406,16 @@ const Renderer = (() => {
 
       // The shadows, over as much of the entrance as is in view, the map
       // kept to whole texels so they don't crawl as the view turns.
-      const radius = Math.min(2.6, 0.05 * 1.3 ** Math.ceil(Math.log((camera.distance * 0.42) / 0.05) / Math.log(1.3)));
-      const whole = Math.min(1, Math.max(0, (camera.distance - 3) / 2));
-      const middle = camera.target.map((v, i) => v + (([0, 1.35, 0][i]) - v) * whole);
+      const { room } = this;
+      const radius = Math.min(room.radius, 0.05 * 1.3 ** Math.ceil(Math.log((camera.distance * 0.42) / 0.05) / Math.log(1.3)));
+      const whole = Math.min(1, Math.max(0, (camera.distance - room.whole) / 2));
+      const middle = camera.target.map((v, i) => v + (room.middle[i] - v) * whole);
       const turn = Matrix.look(Sun, [0, 0, 0], [0, 1, 0]);
       const texel = (2 * radius) / ShadowSize;
       const at = Matrix.apply(turn, middle).slice(0, 2).map((v) => Math.round(v / texel) * texel);
       turn[12] -= at[0];
       turn[13] -= at[1];
-      const light = Matrix.times(Matrix.ortho(radius, -6, 6), turn);
+      const light = Matrix.times(Matrix.ortho(radius, -room.deep, room.deep), turn);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
       gl.viewport(0, 0, ShadowSize, ShadowSize);
       gl.disable(gl.BLEND);
@@ -509,7 +517,7 @@ const Renderer = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindVertexArray(null);
       if (b[0] === 255 && b[1] === 255) return null;
-      const away = 32 * (b[0] / 255 + b[1] / 255 / 255 + b[2] / 255 / 65025 + b[3] / 255 / 16581375);
+      const away = Reach * (b[0] / 255 + b[1] / 255 / 255 + b[2] / 255 / 65025 + b[3] / 255 / 16581375);
       return this.ray(camera, x, y).map((d, i) => camera.eye[i] + away * d);
     }
 

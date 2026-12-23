@@ -401,7 +401,7 @@ function ShapeTests(test, check) {
   });
 
   test('Zooming keeps what is under the pointer there', () => {
-    const camera = new Camera(), view = () => Renderer.prototype.view.call({}, camera, 1000, 800);
+    const camera = new Camera(), view = () => Renderer.prototype.view.call({ room: Renderer.Entrance }, camera, 1000, 800);
     const where = (p) => { const q = Matrix.apply(view(), p); return [(q[0] / q[3]) * 500, (q[1] / q[3]) * 400]; };
     camera.resize(1.25);
     const roller = [0.12, use(Entrance.center).places.RollerY, 0.04], from = where(roller);
