@@ -1,0 +1,179 @@
+'use strict';
+
+// The simulation as the page works it: the commands and settings with their
+// limits, the cycle command, pause and slow motion, and running only while
+// something moves. Carried over from the Windows app's src/backend.cpp.
+const Doors = (() => {
+  const SlowRate = 0.2;     // slow motion's share of real time
+  const CarStep = 0.0127;   // the car moves in steps of half an inch
+  const Slice = 0.01;       // the longest piece run at once
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+  // What each adjustment may be set to, and which part it belongs to.
+  const Limits = {
+    carWeight: ['mechanism', 0.5, 2], hatchWeight: ['mechanism', 0.5, 2], closer: ['mechanism', 0, 2.5],
+    friction: ['mechanism', 0.3, 4],
+    clutchCam: ['mechanism', -4, 4], lockingCam: ['mechanism', -0.0064, 0.0064],
+    highOpen: ['control', 15, 70], highClose: ['control', 8, 50], nudging: ['control', 3, 20],
+    closeTorque: ['control', 0.3, Mechanism.RatedTorque],
+  };
+
+  return class Doors {
+    static Limits = Limits;
+    static Obstructions = ['none', 'hand', 'gauge'];
+
+    constructor() {
+      this.sim = new Simulation();
+      this.cycling = false;
+      this.paused = false;
+      this.slow = false;
+      this.running = false;
+      this.quiet = 0;
+      this.onchange = () => {};
+    }
+
+    get mechanism() { return this.sim.mechanism; }
+    get control() { return this.sim.control; }
+
+    // Something was changed: the page shows it, and the doors run on until
+    // all is still again.
+    wake() {
+      if (!this.paused && !this.running) {
+        this.quiet = 0;
+        this.running = true;
+      }
+      this.onchange();
+    }
+
+    get(name) { return this[Limits[name][0]].settings[name]; }
+    set(name, value) {
+      const [part, lo, hi] = Limits[name];
+      this[part].configure({ ...this[part].settings, [name]: clamp(value, lo, hi) });
+      this.wake();
+    }
+
+    setFault(name, on) {
+      this.mechanism.configure({ ...this.mechanism.settings, [name]: on });
+      this.wake();
+    }
+    setLightCurtain(on) {
+      this.control.configure({ ...this.control.settings, lightCurtain: on });
+      this.wake();
+    }
+
+    request(request, cycling = false) {
+      this.cycling = cycling;
+      this.control.request = request;
+      // Asked again, a stalled operator tries again.
+      if (request === 'open' && this.control.state === 'stalled') this.control.enter('opening');
+      this.wake();
+    }
+    open() { this.request('open'); }
+    close() { this.request('close'); }
+    nudge() { this.request('nudge'); }
+    // A stop's cycle: open, dwell, close.
+    cycle() { this.request('open', true); }
+    get command() { return this.cycling && this.control.request === 'open' ? 'cycle' : this.control.request; }
+
+    setPower(on) {
+      this.sim.power = on;
+      this.wake();
+    }
+
+    // Fitting the other equipment leaves the doors shut and locked, at rest,
+    // and the settings as they were.
+    setEquipment(key) {
+      if (key === this.mechanism.equipment) return;
+      const power = this.sim.power;
+      this.mechanism.setEquipment(key);
+      this.sim.reset();
+      this.sim.power = power;
+      this.cycling = false;
+      this.wake();
+    }
+
+    setObstruction(key) {
+      this.mechanism.setObstruction(key);
+      this.wake();
+    }
+    stepObstruction() {
+      const keys = Doors.Obstructions;
+      this.setObstruction(keys[(keys.indexOf(this.mechanism.obstruction) + 1) % keys.length]);
+    }
+
+    // A hand on the doors: pry, key or push.
+    hold(what, on) {
+      if (this.mechanism[what] === on) return;
+      this.mechanism[what] = on;
+      this.wake();
+    }
+    // Reaching in to the GAL's zone lock, which takes an open hoistway door;
+    // or letting go of it. Says whether it could.
+    reachIn(on) {
+      const m = this.mechanism;
+      if (on && !m.reaching && !m.canReachIn) return false;
+      m.reaching = on;
+      this.wake();
+      return true;
+    }
+    release() { for (const what of ['pry', 'key', 'push']) this.hold(what, false); }
+
+    // Whole steps from level, so a run of steps always comes back to it.
+    moveCar(steps) {
+      this.mechanism.setCarTarget(Math.round(this.mechanism.zTarget / CarStep + steps) * CarStep);
+      this.wake();
+    }
+    levelCar() {
+      this.mechanism.setCarTarget(0);
+      this.wake();
+    }
+
+    setPaused(paused) {
+      this.paused = paused;
+      if (paused) this.running = false;
+      this.wake();
+    }
+    setSlow(slow) {
+      this.slow = slow;
+      this.onchange();
+    }
+
+    // Everything back as it was at the start. The equipment fitted stays.
+    reset() {
+      this.mechanism.configure(Mechanism.defaults());
+      this.control.configure(Control.defaults());
+      this.sim.reset();
+      this.cycling = false;
+      this.wake();
+    }
+
+    // Runs on for one frame of the screen. A stalled page resumes where it
+    // was rather than jumping the doors on by the whole gap. Once all has
+    // been still a moment there is nothing to run until the next command.
+    frame(seconds) {
+      if (!this.running) return;
+      const elapsed = clamp(seconds, 0, 0.05);
+      this.advance(elapsed * (this.slow ? SlowRate : 1));
+      if (this.sim.atRest) {
+        this.quiet += elapsed;
+        if (this.quiet > 0.5) this.running = false;
+      } else {
+        this.quiet = 0;
+      }
+    }
+
+    advance(seconds) {
+      if (seconds <= 0) return;
+      const end = this.sim.time + seconds;
+      while (this.sim.time < end - 1e-9) {
+        this.sim.advance(Math.min(end - this.sim.time, Slice));
+        // Once the doors stand open, the car controller lets a cycle close
+        // after the dwell.
+        if (this.cycling && this.control.state === 'open') {
+          this.cycling = false;
+          this.control.request = 'close';
+        }
+      }
+    }
+  };
+})();

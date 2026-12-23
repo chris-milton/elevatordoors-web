@@ -1,0 +1,498 @@
+'use strict';
+
+// The page: the entrance in three dimensions, the readings and settings
+// beside it, and the keys. The simulation works in SI; the page shows
+// Imperial units, as the trade does in North America.
+{
+  const $ = (id) => document.getElementById(id);
+  const make = (tag, props = {}, ...children) => {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...children);
+    return e;
+  };
+
+  const Inches = 39.3701, Feet = 3.28084, Pounds = 2.20462, PoundsForce = 0.224809, FootPounds = 0.737562;
+  const number = (value, decimals) => {
+    const v = Math.abs(value) < 0.5 * 10 ** -decimals ? 0 : value;  // no minus sign on nothing
+    return v.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  };
+
+  // Kept in this browser from one visit to the next, where it can be.
+  const kept = (() => {
+    const key = 'elevatordoors';
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(key)) || {}; } catch { /* kept nowhere, then */ }
+    return {
+      get: (name, fallback) => (name in all ? all[name] : fallback),
+      set(name, value) {
+        all[name] = value;
+        try { localStorage.setItem(key, JSON.stringify(all)); } catch { /* as above */ }
+      },
+    };
+  })();
+  const asked = new URLSearchParams(location.search);
+
+  const doors = new Doors();
+  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), walls: true };
+  const toggleShow = (name) => {
+    show[name] = !show[name];
+    if (name !== 'walls') kept.set(name, show[name]);
+    refresh();
+  };
+  const fit = (key) => {
+    doors.setEquipment(key);
+    kept.set('equipment', key);
+  };
+
+  const canvas = $('scene'), overlay = $('labels');
+  let renderer, scene, camera;
+  try {
+    renderer = new Renderer(canvas);
+    scene = new Scene();
+    camera = new Camera();
+  } catch (error) {
+    console.error(error);
+    $('broken').hidden = false;
+  }
+
+  // ---- The panel beside it. ----
+
+  const m = () => doors.mechanism, c = () => doors.control, otis = () => m().equipment === 'otis', clutch = () => m().clutch;
+  const measured = (value, decimals, unit, scale = 1) => (value < 0 ? '—' : `${number(value * scale, decimals)} ${unit}`);
+  const measures = () => doors.sim.measures;
+
+  const Commands = [['open', 'Open'], ['close', 'Close'], ['cycle', 'Cycle'], ['nudge', 'Nudge']];
+  const Lamps = [
+    ['DCL', 'Close limit', 'amber', () => doors.sim.power && c().closeLimit],
+    ['DOL', 'Open limit', 'amber', () => doors.sim.power && c().openLimit],
+    ['DL', 'Door lock contact', 'green', () => m().doorLock],
+    ['GS', 'Gate switch', 'green', () => m().gateSwitch],
+    ['HC', 'Left hoistway panel’s contact', 'green', () => m().hatchContact],
+    ['Zone', 'In the unlocking zone', 'blue', () => m().inZone],
+  ];
+  const Readings = {
+    operator: [
+      ['Cam zone', () => c().zone],
+      ['Drive', () => `${number(c().frequency, 1)} Hz`],
+      ['Motor', () => `${number((m().motorSpeed * 60) / (2 * Math.PI), 0)} rpm`],
+      ['Motor torque', () => `${number(m().motorTorque * FootPounds, 2)} lbf·ft`],
+      ['Motor current', () => `${number(m().motorCurrent, 2)} A`],
+      ['Crank arm', () => { const a = (m().crankAngle * 180) / Math.PI; return `${number(a > 90 ? 180 - a : a, 0)}° above level`; }],
+      ['Link on the car door', () => `${number(Math.abs(m().linkForce) * PoundsForce, 0)} lbf ${m().linkForce >= 0 ? 'opening' : 'closing'}`],
+    ],
+    doors: [
+      ['Car door open', () => `${number(Math.max(0, m().car[0]) * Inches, 2)} in.`],
+      ['Hoistway door open', () => `${number(Math.max(0, m().hatch[0]) * Inches, 2)} in.`],
+      ['Car door ahead by', () => `${number((m().car[0] - m().hatch[0]) * Inches, 2)} in.`],
+      ['Car door speed', () => `${number(Math.abs(m().carV[0]) * Feet, 2)} ft/s`],
+      ['Energy in motion', () => `${number(m().kineticEnergy * FootPounds, 1)} ft·lbf`],
+    ],
+    interlock: [
+      [() => (otis() ? 'Lock roller moved' : 'Lock release roller moved'), () => `${number(Math.max(0, m().u) * Inches, 3)} in.`],
+      [() => (otis() ? 'Latch’s hook' : 'Beak'), () =>
+        m().hookEngagement > 0 ? `${number(m().hookEngagement * Inches, 3)} in. into the keeper`
+        : m().hatch[0] < 0.004 ? `${otis() ? 'drawn down' : 'lifted'} ${number(m().hookLift * Inches, 3)} in.`
+        : 'clear of the keeper'],
+      [() => (otis() ? 'Gripping roller drawn back' : 'Close vane drawn back'), () => `${number(Math.max(0, otis() ? m().r : clutch().drawnBack) * Inches, 3)} in.`],
+      [() => (otis() ? 'Vane on the lock roller' : 'Sensing vane on its roller'), () => `${number(m().frontForce * PoundsForce, 0)} lbf`],
+      [() => (otis() ? 'Gripping roller on the vane' : 'Close vane on its roller'), () => `${number(m().rearForce * PoundsForce, 0)} lbf`,
+        () => !otis() && clutch().edgeForce > 1],
+      ['Sensing vane', () => `${number(Math.max(0, clutch().sensingOut) * Inches, 3)} in. out from its stops`, null, 'gal'],
+      ['Clutch link', () => { const a = (clutch().arm.link * 180) / Math.PI; return `${number(Math.abs(a), 0)}° ${a < -0.5 ? 'below' : 'above'} level`; }, null, 'gal'],
+      ['Locking bracket', () => {
+        const k = clutch(), drop = number(Math.max(0, k.tab) * Inches, 2);
+        return k.locked ? `dropped ${drop} in., caught` : k.tab > 0.004 ? `dropped ${drop} in.` : m().car[0] < Clutch.TabLead ? 'up, on its roller' : m().handOnVane ? 'up, by hand' : 'up, by sensing vane';
+      }, () => clutch().locked, 'gal'],
+    ],
+    cycle: [
+      ['Opening time', () => measured(measures().openTime, 2, 's')],
+      ['Closing time, to locked', () => measured(measures().closeTime, 2, 's')],
+      [() => (measures().nudged ? 'Average closing energy (nudging)' : 'Average closing energy'), () => measured(measures().averageEnergy, 1, 'ft·lbf', FootPounds),
+        () => measures().averageEnergy > (measures().nudged ? 3.5 : 10)],
+      ['Most closing energy', () => measured(measures().peakEnergy, 1, 'ft·lbf', FootPounds), () => measures().peakEnergy > (measures().nudged ? 8 : 23)],
+      ['Gauge’s needle, closing', () => (measures().gaugeForce > 0 ? `${number(measures().gaugeForce * PoundsForce, 0)} lbf` : '—'), () => measures().gaugeForce > 135],
+    ],
+    doorway: [
+      ['Squeeze on it', () => `${number(m().obstructionForce * PoundsForce, 0)} lbf`],
+      ['Gauge reads', () => (m().obstruction === 'gauge' ? `${number(doors.sim.needle * PoundsForce, 0)} lbf` : '—')],
+    ],
+    car: [
+      ['Car floor', () => (Math.abs(m().z) < 0.0005 ? 'level' : `${number(Math.abs(m().z) * Inches, 1)} in. ${m().z > 0 ? 'above' : 'below'} the landing`), () => !m().inZone],
+      [() => (otis() ? 'Car door restrictor' : 'Zone lock'), () => (m().restricted ? 'caught' : m().inZone ? 'free (in the zone)' : 'set'), () => m().restricted],
+    ],
+  };
+  const Adjustments = [
+    ['highOpen', 'Opening speed (HSO)', 'Q', (v) => `${number(v, 0)} Hz`],
+    ['highClose', 'Closing speed (HSC)', 'W', (v) => `${number(v, 0)} Hz`],
+    ['nudging', 'Nudging speed', '', (v) => `${number(v, 0)} Hz`],
+    ['closeTorque', 'Closing torque limit', 'F', (v) => `${number((100 * v) / Mechanism.RatedTorque, 0)} % of rated`],
+    ['closer', 'Closer weight', 'M', () => `${number(m().closerMass * Pounds, 1)} lb`],
+    ['carWeight', 'Car door panels', '', () => `${number(m().carMass * Pounds, 0)} lb each`],
+    ['hatchWeight', 'Hoistway door panels', '', () => `${number(m().hatchMass * Pounds, 0)} lb each`],
+    ['friction', 'Hanger and gib friction', '', (v) => `×${number(v, 2)}`],
+    ['clutchCam', 'Clutch cam', '', (v) => (Math.abs(v) < 0.05 ? 'as GAL sets it' : `${number(Math.abs(v), 1)}° ${v > 0 ? 'down: retracts sooner' : 'up: retracts later'}`), 'gal'],
+    ['lockingCam', 'Zone lock’s cam on the track', '', (v) => (Math.abs(v) < 0.0002 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'outward' : 'inward'}`), 'gal'],
+  ];
+  const Switches = {
+    doorway: [['Light curtain', 'E', () => c().settings.lightCurtain, (on) => doors.setLightCurtain(on)]],
+    car: [['Operator power', 'P', () => doors.sim.power, (on) => doors.setPower(on)]],
+    faults: [
+      ['Grit in the hoistway door’s sill', 'X', () => m().settings.debris, (on) => doors.setFault('debris', on)],
+      [() => (otis() ? 'A gummed-up latch pivot' : 'A gummed-up beak pivot'), 'G', () => m().settings.stickyLock, (on) => doors.setFault('stickyLock', on)],
+    ],
+  };
+  const Shortcuts = [
+    ['O', 'Open the doors, and keep them open'], ['C', 'Close the doors'], ['D', 'Cycle the doors: open, dwell, close'],
+    ['N', 'Nudge the doors closed, slowly, past the light curtain'], ['B', 'Put a hand, a force gauge or nothing in the doorway'],
+    ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing'], ['K', 'Hold to turn the hoistway door unlocking device'],
+    ['H', 'Hold to push the car door open from inside'], ['J', 'Lift the GAL’s zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
+    ['P', 'Operator power on or off'], ['Q, W', 'Faster opening, closing (Shift: slower)'], ['F', 'More closing torque (Shift: less)'],
+    ['M', 'A heavier closer weight (Shift: lighter)'], ['X, G', 'Grit in the sill; a gummed-up beak (or latch) pivot'],
+    ['I', 'Switch between the GAL LWZ-2 and the Otis 6940A'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
+    ['A', 'Part labels on or off'], ['V', 'See through the car door, or not'], ['Z', 'Hoistway wall shown or hidden'],
+    ['1 to 5', 'Look from the car, straight on, the landing, edge-on, above'],
+    ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['0', 'The whole entrance again (or double-click)'], ['F1, ?', 'Show or hide these keys'],
+  ];
+
+  // Whatever the page shows of the doors, each written only when it changes.
+  const live = [];
+  const bind = (read, write) => {
+    let last;
+    live.push(() => {
+      const v = read();
+      if (v !== last) write((last = v));
+    });
+  };
+  const text = (source, element) => {
+    if (typeof source === 'function') bind(source, (v) => { element.textContent = v; });
+    else element.textContent = source;
+    return element;
+  };
+  const key = (k) => make('kbd', { textContent: k });
+
+  for (const [name, label] of Commands) {
+    const b = make('button', { type: 'button', textContent: label, onclick: () => doors[name]() });
+    bind(() => doors.command === name, (on) => b.setAttribute('aria-pressed', on));
+    $('commands').append(b);
+  }
+  for (const [name, title, tone, on] of Lamps) {
+    const lamp = make('span', { className: `lamp ${tone}`, title, textContent: name });
+    bind(on, (v) => {
+      lamp.classList.toggle('on', v);
+      lamp.setAttribute('aria-label', `${title}: ${v ? 'made' : 'open'}`);
+    });
+    $('lamps').append(lamp);
+  }
+  for (const [where, rows] of Object.entries(Readings))
+    for (const [label, value, warn, only] of rows) {
+      const dd = text(value, make('dd'));
+      if (warn) bind(warn, (on) => dd.classList.toggle('warn', on));
+      const row = make('div', {}, text(label, make('dt')), dd);
+      if (only) bind(() => m().equipment === only, (on) => { row.hidden = !on; });
+      $(`${where}-readings`).append(row);
+    }
+  for (const [where, rows] of Object.entries(Switches))
+    for (const [label, hint, read, write] of rows) {
+      const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
+      bind(read, (on) => { box.checked = on; });
+      $(`${where}-switches`).append(make('label', { className: 'switch' }, box, text(label, make('span')), key(hint)));
+    }
+  for (const [name, label, hint, shown, only] of Adjustments) {
+    const [, lo, hi] = Doors.Limits[name];
+    const slider = make('input', { type: 'range', min: lo, max: hi, step: 'any', id: `set-${name}`, oninput: () => doors.set(name, Number(slider.value)) });
+    // Arrow keys move it a fortieth of its travel, whatever the browser's own
+    // step would be.
+    slider.addEventListener('keydown', (e) => {
+      const way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (!way) return;
+      e.preventDefault();
+      doors.set(name, doors.get(name) + (way * (hi - lo)) / 40);
+    });
+    bind(() => doors.get(name), (v) => { slider.value = v; });
+    const value = text(() => shown(doors.get(name)), make('output', { htmlFor: slider.id }));
+    bind(() => value.textContent, (v) => slider.setAttribute('aria-valuetext', v));
+    const row = make('div', { className: 'slider' }, make('label', { htmlFor: slider.id, textContent: label }), value, slider, ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
+    if (only) bind(() => m().equipment === only, (on) => { row.hidden = !on; });
+    $('adjustments').append(row);
+  }
+
+  $('equipment').onchange = (e) => fit(e.target.value);
+  bind(() => m().equipment, (v) => { $('equipment').value = v; });
+  $('obstruction').onchange = (e) => doors.setObstruction(e.target.value);
+  bind(() => m().obstruction, (v) => { $('obstruction').value = v; });
+  text(() => (otis() ? 'The vane and interlock' : 'The clutch and interlock'), $('interlock-heading'));
+  bind(() => (doors.paused ? 'Paused' : doors.slow ? 'Slow motion' : ''), (v) => { $('pace').textContent = v; });
+  bind(() => doors.paused, (on) => $('pause').setAttribute('aria-pressed', on));
+  bind(() => doors.slow, (on) => $('slow').setAttribute('aria-pressed', on));
+  $('pause').onclick = () => doors.setPaused(!doors.paused);
+  $('slow').onclick = () => doors.setSlow(!doors.slow);
+  $('reset').onclick = () => doors.reset();
+  $('up').onclick = () => doors.moveCar(1);
+  $('down').onclick = () => doors.moveCar(-1);
+  $('level').onclick = () => doors.levelCar();
+
+  // The zone lock worked by hand, and what stands in the way of it.
+  const reachIn = () => doors.reachIn(!m().reaching);
+  $('reach-in').onclick = reachIn;
+  bind(otis, (on) => { $('reach').hidden = on; });
+  bind(() => m().reaching, (on) => $('reach-in').setAttribute('aria-pressed', on));
+  bind(() => !m().reaching && !m().canReachIn, (on) => { $('reach-in').disabled = on; });
+  text(() => {
+    if (m().reaching) return m().vaneInReach ? 'A hand from the landing holds the sensing vane back, as the rollers would. The arm keeps the hoistway door from closing.' : 'The car door is past the zone lock. The arm still keeps the hoistway door from closing.';
+    if (m().canReachIn) return 'The hoistway door is open far enough to reach in.';
+    if (m().hatch[0] < Mechanism.ArmAt - 0.004) return 'Open the hoistway door first: hold K to unlock it and L to slide it 12 in.';
+    return 'The clutch is behind the hoistway door. Close the car door to reach it.';
+  }, $('reach-note'));
+
+  const status = () => {
+    const s = c().state;
+    if (!doors.sim.power) return ['Operator off', 'bad'];
+    if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
+    if (s === 'opening') return [c().reopening ? 'Reopening' : 'Opening', 'busy'];
+    if (s === 'open') return [c().reopen ? 'Held open' : 'Open', 'busy'];
+    if (s === 'closing') return [c().nudging ? 'Nudging closed' : 'Closing', 'busy'];
+    return ['Stalled opening', 'bad'];
+  };
+  text(() => status()[0], $('status'));
+  bind(() => status()[1], (v) => { $('status').className = v; });
+  bind(() => Math.round(1000 * Math.min(1, Math.max(0, m().car[0] / Mechanism.Half))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
+
+  for (const b of document.querySelectorAll('[data-hold]')) {
+    const what = b.dataset.hold, hold = (on) => doors.hold(what, on);
+    b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); hold(true); });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) b.addEventListener(type, () => hold(false));
+    b.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hold(true); } });
+    b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') hold(false); });
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    bind(() => m()[what], (on) => b.setAttribute('aria-pressed', on));
+  }
+  for (const b of document.querySelectorAll('[data-show]')) {
+    b.onclick = () => toggleShow(b.dataset.show);
+    bind(() => show[b.dataset.show], (on) => b.setAttribute('aria-pressed', on));
+  }
+  const side = (name) => { camera?.side(name); refresh(); };
+  for (const b of document.querySelectorAll('[data-side]')) b.onclick = () => side(b.dataset.side);
+  $('whole').onclick = () => { camera?.whole(); refresh(); };
+
+  // A button clicked gives the keyboard back to the doors.
+  document.addEventListener('click', (e) => { if (e.detail > 0) e.target.closest('button, .switch')?.querySelector('input')?.blur(); if (e.detail > 0) e.target.closest('button')?.blur(); });
+  document.addEventListener('change', (e) => { if (e.target.matches('select, input[type=checkbox]')) e.target.blur(); });
+
+  const help = $('help');
+  $('keys').append(...Shortcuts.map(([k, action]) => make('div', {}, make('dt', {}, ...k.split(' ').map((w) => (w.length > 1 && !/^(Home|Space|F1,|Q,|X,)$/.test(w) ? ` ${w} ` : key(w.replace(',', ''))))), make('dd', { textContent: action }))));
+  const toggleHelp = () => (help.open ? help.close() : help.showModal());
+  $('help-open').onclick = toggleHelp;
+  help.addEventListener('click', (e) => { if (e.target === help) help.close(); });
+
+  // ---- The keys. ----
+
+  const nudgeSetting = (name, step) => (e) => doors.set(name, doors.get(name) + (e.shiftKey ? -step : step));
+  const Keys = {
+    o: () => doors.open(), c: () => doors.close(), d: () => doors.cycle(), n: () => doors.nudge(), b: () => doors.stepObstruction(),
+    e: () => doors.setLightCurtain(!c().settings.lightCurtain), p: () => doors.setPower(!doors.sim.power),
+    x: () => doors.setFault('debris', !m().settings.debris), g: () => doors.setFault('stickyLock', !m().settings.stickyLock),
+    j: reachIn, i: () => fit(otis() ? 'gal' : 'otis'), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
+    q: nudgeSetting('highOpen', 5), w: nudgeSetting('highClose', 2), f: nudgeSetting('closeTorque', 0.1), m: nudgeSetting('closer', 0.25),
+    arrowup: (e) => doors.moveCar(e.shiftKey ? 6 : 1), arrowdown: (e) => doors.moveCar(e.shiftKey ? -6 : -1), home: () => doors.levelCar(),
+    a: () => toggleShow('labels'), v: () => toggleShow('phantom'), z: () => toggleShow('walls'),
+    1: () => side('car'), 2: () => side('front'), 3: () => side('landing'), 4: () => side('edge'), 5: () => side('above'),
+    0: () => $('whole').onclick(), '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
+  };
+  const Held = { l: 'pry', k: 'key', h: 'push' };
+  // These may be held down to go on.
+  const Repeats = new Set(['q', 'w', 'f', 'm', 'arrowup', 'arrowdown', '+', '=', '-']);
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (help.open && k !== '?' && k !== 'f1') return;
+    // A control with the keyboard keeps the keys it works by.
+    if (e.target.matches?.('select') || (e.target.matches?.('button, input') && [' ', 'enter', 'arrowup', 'arrowdown', 'home'].includes(k))) return;
+    if (Held[k]) {
+      if (!e.repeat) doors.hold(Held[k], true);
+    } else if (Keys[k]) {
+      if (!e.repeat || Repeats.has(k)) Keys[k](e);
+    } else {
+      return;
+    }
+    e.preventDefault();
+  });
+  document.addEventListener('keyup', (e) => { const what = Held[e.key.toLowerCase()]; if (what) doors.hold(what, false); });
+  addEventListener('blur', () => doors.release());
+
+  // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
+
+  let ratio = 1, width = 0, height = 0, sharpness = 1;
+  let keepUp = () => {};
+  const zoomBy = (factor) => { camera?.zoom(factor, camera.goal.target); refresh(); };
+  if (camera) {
+    const fitView = () => {
+      const r = canvas.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      ratio = Math.min(2, devicePixelRatio || 1);
+      ({ width, height } = r);
+      for (const [e, scale] of [[canvas, ratio * sharpness], [overlay, ratio]]) {
+        e.width = Math.round(width * scale);
+        e.height = Math.round(height * scale);
+      }
+      camera.resize(width / height, ($('bar').offsetTop + $('bar').offsetHeight) / height);
+      refresh();
+    };
+    new ResizeObserver(fitView).observe(canvas);
+    // Where drawing can't keep up with the doors, it is drawn less sharply.
+    // (A page out of sight runs far slower still, which is no sign of that.)
+    let slow = 0, seen = 0;
+    keepUp = (seconds) => {
+      if (seconds > 0.1) return;
+      ++seen;
+      slow += seconds > 0.027;
+      if (seen < 45) return;
+      if (slow > 30 && ratio * sharpness > 0.75) {
+        sharpness *= 0.8;
+        fitView();
+      }
+      slow = seen = 0;
+    };
+
+    const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    // What is under the pointer; where there is nothing, as deep as what is
+    // being looked at.
+    const under = ([x, y]) => {
+      const k = canvas.width / width;
+      const p = renderer.pick(scene.root, camera, x * k, y * k, show.phantom);
+      if (p) return p;
+      const ray = renderer.ray(camera, x * k, y * k), eye = camera.eye;
+      const forward = camera.target.map((t, i) => (t - eye[i]) / camera.distance);
+      const along = camera.distance / ray.reduce((sum, v, i) => sum + v * forward[i], 0);
+      return ray.map((v, i) => eye[i] + v * along);
+    };
+    const perPixel = () => (2 * camera.distance * Math.tan(Renderer.FieldOfView / 2)) / height;
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const steps = (e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY) / 100;
+      camera.zoom(1.25 ** Math.min(4, Math.max(-4, steps)), steps < 0 ? under(at(e)) : null);
+      refresh();
+    }, { passive: false });
+
+    const fingers = new Map();
+    let pinch = null;
+    const spread = () => {
+      const [a, b] = [...fingers.values()];
+      return { middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], wide: Math.hypot(a[0] - b[0], a[1] - b[1]) };
+    };
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, at(e));
+      pinch = fingers.size === 2 ? spread() : null;
+      canvas.classList.add('dragging');
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const from = fingers.get(e.pointerId);
+      if (!from) return;
+      const to = at(e);
+      fingers.set(e.pointerId, to);
+      if (fingers.size === 1) {
+        const dx = to[0] - from[0], dy = to[1] - from[1];
+        if (e.buttons & 6 || e.shiftKey) camera.pan(dx * perPixel(), -dy * perPixel());
+        else camera.orbit(dx * 0.006, dy * 0.006);
+      } else if (fingers.size === 2 && pinch) {
+        const now = spread();
+        camera.pan((now.middle[0] - pinch.middle[0]) * perPixel(), -(now.middle[1] - pinch.middle[1]) * perPixel());
+        if (now.wide > 10) camera.zoom(pinch.wide / now.wide, under(now.middle));
+        pinch = now;
+      }
+      refresh();
+    });
+    for (const type of ['pointerup', 'pointercancel'])
+      canvas.addEventListener(type, (e) => {
+        fingers.delete(e.pointerId);
+        pinch = null;
+        if (!fingers.size) canvas.classList.remove('dragging');
+      });
+    canvas.addEventListener('dblclick', () => $('whole').onclick());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { renderer.start(); refresh(); });
+  }
+
+  // ---- Drawing. ----
+
+  // The page's colors, light or dark, as the view needs them.
+  let theme;
+  const readTheme = () => {
+    // Asked of an element, since a variable's own value is not yet a color.
+    const swatch = make('i');
+    document.body.append(swatch);
+    const get = (name) => {
+      swatch.style.color = `var(${name})`;
+      return getComputedStyle(swatch).color;
+    };
+    const rgb = (name) => get(name).match(/[\d.]+/g).slice(0, 3).map((v) => v / 255);
+    theme = {
+      top: rgb('--sky'), bottom: rgb('--ground'), edge: [...rgb('--phantom'), 0.75],
+      labels: { text: get('--ink'), halo: get('--halo'), car: get('--blue'), made: get('--green'), open: get('--red') },
+    };
+    swatch.remove();
+  };
+
+  let due = 0, last = 0, moving = false;
+  function refresh() {
+    if (!due) {
+      last = performance.now();
+      due = requestAnimationFrame(tick);
+    }
+  }
+  function tick(now) {
+    due = 0;
+    const seconds = Math.max(0, (now - last) / 1000);
+    last = now;
+    doors.frame(seconds);
+    const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
+    paint();
+    if (moving) keepUp(seconds);
+    moving = doors.running || easing;
+    if (moving) due = requestAnimationFrame(tick);
+  }
+
+  function paint() {
+    for (const update of live) update();
+    if (!camera || !width) return;
+    scene.pose(doors, show);
+    renderer.draw(scene.root, camera, { phantom: show.phantom, ...theme });
+    const view = renderer.view(camera, canvas.width, canvas.height);
+    const project = (p) => {
+      const q = Matrix.apply(view, p);
+      return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
+    };
+    const landing = camera.eye[2] < -0.3;
+    const labels = show.labels ? scene.labels(doors, { close: camera.distance < 1.6, landing, walls: show.walls, hidden: !show.phantom && camera.eye[2] > Scene.CarDoorFace }) : [];
+    drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
+    $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole entrance'
+                                          : 'Drag to turn it · scroll to zoom in on a part · D cycles the doors · F1 for the keys';
+  }
+
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readTheme(); refresh(); });
+  new MutationObserver(() => { readTheme(); refresh(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+  readTheme();
+  doors.onchange = refresh;
+
+  // As the Windows app's command line: ?equipment=otis&cycle=1&look=interlock
+  // starts there, for a link or a screenshot.
+  fitQuietly(asked.get('equipment') || kept.get('equipment', 'gal'));
+  function fitQuietly(name) { if (name === 'otis') doors.setEquipment('otis'); }
+  for (const name of ['labels', 'phantom', 'walls']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
+  if (Doors.Obstructions.includes(asked.get('obstruction'))) doors.setObstruction(asked.get('obstruction'));
+  if (asked.has('car')) { doors.mechanism.setCarTarget(Number(asked.get('car')) / Inches || 0); doors.advance(8); }
+  if (asked.has('open')) { doors.open(); doors.advance(4); }
+  if (asked.has('cycle')) { doors.cycle(); doors.advance(Math.min(30, Number(asked.get('cycle')) || 0)); doors.setPaused(true); }
+  if (camera) {
+    if (Camera.Sides[asked.get('from')]) camera.side(asked.get('from'));
+    if (asked.get('look') === 'interlock') camera.look(...Scene.Interlock[m().equipment]);
+    if (asked.has('at')) camera.look(asked.get('at').split(',').map((v) => Number(v) / Inches), (Number(asked.get('distance')) || 24) / Inches);
+    camera.ease(1e3);
+  }
+  refresh();
+
+  // For the tests, and for looking into it from the console.
+  window.elevator = { doors, scene, camera, renderer, show, paint };
+}

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Elevator Doors 3D: tests</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 15px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 900px; padding: 0 16px; }
+li { margin: 3px 0; } .fail { color: light-dark(#b3261e, #ff8a80); font-weight: 600; } .pass { color: light-dark(#1b6e3a, #7fd6a0); }
+</style>
+</head>
+<body>
+<h1 id="summary">Running…</h1>
+<p>The physics with the Otis fitted, checked against motion recorded from the Windows app; the page's own logic; the GAL clutch, checked against its manual; and the drawing, measured against the physics.</p>
+<ul id="results"></ul>
+<script src="../js/clutch.js"></script>
+<script src="../js/mechanism.js"></script>
+<script src="../js/control.js"></script>
+<script src="../js/simulation.js"></script>
+<script src="../js/doors.js"></script>
+<script src="../js/shapes.js"></script>
+<script src="../js/renderer.js"></script>
+<script src="../js/scene.js"></script>
+<script src="../js/camera.js"></script>
+<script src="recorded.js"></script>
+<script src="clutch.js"></script>
+<script src="shapes.js"></script>
+<script src="tests.js"></script>
+</body>
+</html>

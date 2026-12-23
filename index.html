@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Elevator Doors 3D</title>
+<meta name="claude:search" content="A 3D physics simulation of a center-opening elevator entrance. Open, close and cycle the doors, turn the view, scroll in on the interlock, and switch between a GAL clutch and an Otis 6940A. Shows the door operator, crank arm, vanes, rollers and hoistway door lock working, with readings and adjustments beside them. An elevator door simulator.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A 3D physics simulation of a center-opening elevator entrance: the door operator, clutch and interlock, working.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M6 6h8v20H6zM18 6h8v20h-8z' fill='%23b9c2cc'/%3E%3Cpath d='M15 6h2v20h-2z' fill='%23f0c46a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="view" aria-label="The entrance">
+  <canvas id="scene" role="img" aria-label="The elevator entrance in three dimensions. The readings beside it say what the doors are doing."></canvas>
+  <canvas id="labels" aria-hidden="true"></canvas>
+  <p id="broken" hidden>This browser can’t draw in 3D here (it needs WebGL 2), but the doors, readings and settings still work.</p>
+  <div id="bar">
+    <div class="group" role="group" aria-label="Look from">
+      <button type="button" data-side="car">Car</button>
+      <button type="button" data-side="front">Straight on</button>
+      <button type="button" data-side="landing">Landing</button>
+      <button type="button" data-side="edge">Edge-on</button>
+      <button type="button" data-side="above">Above</button>
+    </div>
+    <div class="group" role="group" aria-label="Show">
+      <button type="button" data-show="labels" title="Part labels (A)">Labels</button>
+      <button type="button" data-show="phantom" title="See through the car door (V)">See-through</button>
+      <button type="button" data-show="walls" title="Hoistway wall (Z)">Wall</button>
+    </div>
+    <button type="button" id="whole" title="The whole entrance (0)">Whole entrance</button>
+  </div>
+  <p id="pace" aria-live="polite"></p>
+  <p id="hint"></p>
+</main>
+
+<aside id="panel" aria-label="Readings and settings">
+  <h1 id="status" aria-live="polite">Closed and locked</h1>
+  <div id="track" aria-hidden="true"><div id="travel"></div></div>
+  <div id="commands" class="row" role="group" aria-label="Doors"></div>
+  <div class="row">
+    <button type="button" id="pause" title="Space">Pause</button>
+    <button type="button" id="slow" title="Slow motion (T)">Slow</button>
+    <button type="button" id="reset" title="R">Reset</button>
+    <button type="button" id="help-open" title="F1">Keys</button>
+  </div>
+  <div id="lamps"></div>
+
+  <h2 id="interlock-heading">The clutch and interlock</h2>
+  <select id="equipment" aria-labelledby="interlock-heading">
+    <option value="gal">GAL LWZ-2 clutch and interlock</option>
+    <option value="otis">Otis 6940A interlock</option>
+  </select>
+  <dl id="interlock-readings"></dl>
+
+  <h2>The operator</h2>
+  <dl id="operator-readings"></dl>
+
+  <h2>The doors</h2>
+  <dl id="doors-readings"></dl>
+
+  <h2>The last cycle</h2>
+  <dl id="cycle-readings"></dl>
+  <p class="note">The code’s limits: 7.4 ft·lbf average closing (2.6 nudging), 17 ft·lbf at any point (5.9 nudging), and 30 lbf to hold the doors from closing.</p>
+
+  <h2 id="doorway-heading">The doorway</h2>
+  <select id="obstruction" aria-labelledby="doorway-heading">
+    <option value="none">Nothing in the doorway</option>
+    <option value="hand">A passenger’s hand</option>
+    <option value="gauge">A door force gauge, at half travel</option>
+  </select>
+  <dl id="doorway-readings"></dl>
+  <div id="doorway-switches"></div>
+  <div class="row" role="group" aria-label="Hands on the doors, held down">
+    <button type="button" data-hold="pry" title="Hold to pry the hoistway door at the landing">Pry <kbd>L</kbd></button>
+    <button type="button" data-hold="key" title="Hold to turn the hoistway door unlocking device">Key <kbd>K</kbd></button>
+    <button type="button" data-hold="push" title="Hold to push the car door open from inside">Push <kbd>H</kbd></button>
+  </div>
+  <div id="reach">
+    <div class="row"><button type="button" id="reach-in" title="Reach in from the landing and lift the zone lock, or let it go (J)">Lift the zone lock by hand <kbd>J</kbd></button></div>
+    <p class="note" id="reach-note"></p>
+  </div>
+
+  <h2>The car</h2>
+  <dl id="car-readings"></dl>
+  <div class="row" role="group" aria-label="Move the car">
+    <button type="button" id="up" title="Up ½ in. (↑)">Up</button>
+    <button type="button" id="down" title="Down ½ in. (↓)">Down</button>
+    <button type="button" id="level" title="Level (Home)">Level</button>
+  </div>
+  <div id="car-switches"></div>
+
+  <h2>Adjustments</h2>
+  <div id="adjustments"></div>
+
+  <h2>Faults</h2>
+  <div id="faults-switches"></div>
+  <p class="note">A 42 in. center-opening entrance, 7 ft high. The GAL clutch’s workings and settings and its operator’s arm lengths follow GAL’s manuals, and its proportions are scaled from their figures. Springs, weights and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+</aside>
+
+<dialog id="help" aria-labelledby="help-title">
+  <form method="dialog"><h2 id="help-title">Keys</h2><button>Close</button></form>
+  <dl id="keys"></dl>
+</dialog>
+
+<script src="js/clutch.js"></script>
+<script src="js/mechanism.js"></script>
+<script src="js/control.js"></script>
+<script src="js/simulation.js"></script>
+<script src="js/doors.js"></script>
+<script src="js/shapes.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/camera.js"></script>
+<script src="js/labels.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
