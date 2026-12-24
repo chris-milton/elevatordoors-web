@@ -1,14 +1,14 @@
 'use strict';
 
-// Each kind of doors, with either interlock: that they run, lock and close as
+// Each kind of doors: that they run, lock and close as
 // gently as the elevator code asks, that the second panel goes with the first,
 // and that the operator's board and arms are as GAL's MOVFR manual has them.
 function EntranceTests(test, check) {
   const Inches = 39.3701, FootPounds = 1 / 1.35582, Pounds = 1 / 4.44822;
   const near = (value, want, slack, what) => check(Math.abs(value - want) <= slack, `${what} is ${value.toFixed(3)}, not ${want}`);
-  const fitted = (equipment, kind) => {
+  const fitted = (kind) => {
     const doors = new Doors();
-    doors.fit(equipment, kind.key);
+    doors.setEntrance(kind.key);
     return doors;
   };
   const settle = (doors, limit) => {
@@ -17,17 +17,16 @@ function EntranceTests(test, check) {
     return t;
   };
 
-  for (const kind of Entrance.all) for (const equipment of ['gal', 'otis']) {
-    const name = `${kind.name}, ${equipment === 'gal' ? 'GAL' : 'Otis'}`;
-    test(`${name}: a cycle opens all the way, closes, locks and comes to rest`, () => {
-      const doors = fitted(equipment, kind), m = doors.mechanism;
+  for (const kind of Entrance.all) {
+    test(`${kind.name}: a cycle opens all the way, closes, locks and comes to rest`, () => {
+      const doors = fitted(kind), m = doors.mechanism;
       doors.cycle();
       check(doors.command === 'cycle', 'the command is not a cycle');
       let widest = 0, edge = 0;
       for (let t = 0; t < 14 && doors.running; t += 0.02) {
         doors.frame(0.02);
         widest = Math.max(widest, m.car[0]);
-        edge = Math.max(edge, m.clutch.edgeForce || 0);
+        edge = Math.max(edge, m.clutch.edgeForce);
       }
       check(!doors.running && doors.sim.doorsProved && doors.command === 'close', 'it did not finish closed, locked and at rest');
       check(widest > kind.travel - 0.0127 && widest < kind.travel + 0.01, `it opened to ${(widest * Inches).toFixed(2)} in.`);
@@ -37,8 +36,8 @@ function EntranceTests(test, check) {
       return `open in ${openTime.toFixed(2)} s, closed in ${closeTime.toFixed(2)} s`;
     });
 
-    test(`${name}: closes within the code’s 7.4 ft·lbf and 30 lbf as it is set to start`, () => {
-      const doors = fitted(equipment, kind);
+    test(`${kind.name}: closes within the code’s 7.4 ft·lbf and 30 lbf as it is set to start`, () => {
+      const doors = fitted(kind);
       doors.cycle();
       settle(doors, 14);
       const energy = doors.sim.measures.averageEnergy * FootPounds;
@@ -56,7 +55,7 @@ function EntranceTests(test, check) {
   }
 
   test('The slow panels go half as far as the fast ones, all the way, and all of them shut', () => {
-    const doors = fitted('gal', Entrance.two), m = doors.mechanism;
+    const doors = fitted(Entrance.two), m = doors.mechanism;
     let worst = 0;
     doors.cycle();
     for (let k = 0; k < 900; ++k) {
@@ -75,7 +74,7 @@ function EntranceTests(test, check) {
   test('No kind of door arrives hard: the rollers and links are not overworked', () => {
     const said = [];
     for (const kind of Entrance.all) {
-      const doors = fitted('gal', kind), m = doors.mechanism;
+      const doors = fitted(kind), m = doors.mechanism;
       let roller = 0, link = 0;
       doors.cycle();
       for (let k = 0; k < 5000; ++k) {
@@ -91,7 +90,7 @@ function EntranceTests(test, check) {
 
   test('A hand in the way opens every kind of door again, by the light curtain and without it', () => {
     for (const kind of Entrance.all) for (const curtain of [true, false]) {
-      const doors = fitted('gal', kind), m = doors.mechanism;
+      const doors = fitted(kind), m = doors.mechanism;
       doors.setLightCurtain(curtain);
       doors.open();
       doors.advance(3.5);
@@ -107,8 +106,8 @@ function EntranceTests(test, check) {
   });
 
   test('A locked hoistway door of any kind can’t be pulled open; with the key it can, and the closer shuts it', () => {
-    for (const kind of Entrance.all) for (const equipment of ['gal', 'otis']) {
-      const doors = fitted(equipment, kind), m = doors.mechanism, name = `${kind.name}, ${equipment}`;
+    for (const kind of Entrance.all) {
+      const doors = fitted(kind), m = doors.mechanism, { name } = kind;
       doors.moveCar(24);
       doors.advance(8);
       doors.hold('pry', true);
@@ -141,7 +140,7 @@ function EntranceTests(test, check) {
   test('The MOVFR’s cams change the speed where its manual sets them', () => {
     const said = [];
     for (const kind of Entrance.all) {
-      const doors = fitted('gal', kind), m = doors.mechanism, seen = {};
+      const doors = fitted(kind), m = doors.mechanism, seen = {};
       for (const way of ['open', 'close']) {
         doors[way]();
         let zone = '';
@@ -165,7 +164,7 @@ function EntranceTests(test, check) {
     const degrees = 180 / Math.PI, said = [];
     for (const [kind, hub, link, entrance] of [['clutch', 15, 29.375, 'center'], ['driven', 15, 29.375, 'center'], ['side', 19, 34.375, 'single']]) {
       const m = new Mechanism(), arm = new DriveArm(kind);
-      m.fit('gal', entrance);
+      m.fit(entrance);
       near(arm.hubDown * Inches, hub, 0.3, `${kind}: the hub below the top of the opening`);
       near(arm.link * Inches, link, 0.1, `${kind}: the connecting link`);
       near(arm.turn(0).angle * degrees, 20, 0.01, `${kind}: the clutch link, shut,`);

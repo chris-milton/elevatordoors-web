@@ -1,9 +1,6 @@
 'use strict';
 
-// The door operators, drawn on the car's header: GAL's MOVFR, and the plainer
-// one the Otis's center-opening doors came with in the Windows app.
-
-// ---- GAL's MOVFR. ----
+// The door operator, GAL's MOVFR, drawn on the car's header.
 //
 // Laid out as its installation manual has it: a galvanized plate on the car's
 // header with everything on it, and at the plate's edge toward the hoistway
@@ -74,11 +71,9 @@ const Movfr = (() => {
       // left on a center-opening one.
       this.way = kind.side ? 1 : -1;
       this.center = [kind.strike + first.pulley[0], Hd + first.pulley[1]];
-      this.parts = [];
       this.lamps = {};
-      const part = (parent) => { const p = new Part(parent); if (parent === car) this.parts.push(p); return p; };
-      this.header = part(car);
-      this.op = part(car).at(...this.center);
+      this.header = new Part(car);
+      this.op = new Part(car).at(...this.center);
       this.buildHeader();
       this.buildFrame();
       this.buildWheels(mechanism);
@@ -86,7 +81,7 @@ const Movfr = (() => {
       this.buildCams(mechanism, cams);
       this.buildDrive();
       this.buildBoard();
-      this.swings = this.arms.map((arm, i) => this.buildArm(part, car, arm, i === 0 ? 1 : -1));
+      this.swings = this.arms.map((arm, i) => this.buildArm(car, arm, i === 0 ? 1 : -1));
     }
 
     lampFor(name, color) { return (this.lamps[name] = lamp(color)); }
@@ -319,26 +314,26 @@ const Movfr = (() => {
     // A drive arm on its pivot, the connecting link to it from the crank, and
     // the clutch link at its lower end's pin. The left one is the right one
     // mirrored.
-    buildArm(part, car, arm, way) {
+    buildArm(car, arm, way) {
       const { kind } = this, px = kind.strike + way * arm.pivot[0], py = Hd + arm.pivot[1], [z0, z1] = Z.arm;
       if (arm.kind === 'side') {
         // It stands on the plate, over the header, on a tall support.
-        const base = this.center[1] + PlateTop, support = part(car);
+        const base = this.center[1] + PlateTop, support = new Part(car);
         support.put(Galvanized, plate([[px - 0.06, base], [px + 0.06, base], [px + 0.036, py + 0.036], [px - 0.036, py + 0.036]], 0.166, 0.172), box(px - 0.06, base, 0.172, px + 0.06, base + 0.005, 0.25),
                     plate([[base + 0.005, 0.172], [base + 0.005, 0.245], [py - 0.03, 0.172]], px - 0.003, px + 0.003).alongX());
         support.put(GrayCast, discAt(px, py, 0.022, 0.1055, 0.166, { bevel: 0.002 }));
         for (const s of [-1, 1]) support.put(Zinc, at(new Shape().add(disc(0.0085, 0, 0.002), disc(0.0065, 0.002, 0.008, { segments: 6 })).alongY(), px + 0.042 * s, base + 0.005, 0.225));
       } else {
-        const bracket = part(car).put(CarBracket, plate(roundRect(px - 0.05, py - 0.045, px + 0.05, py + 0.045, 0.006), 0.1055, 0.112));
+        const bracket = new Part(car).put(CarBracket, plate(roundRect(px - 0.05, py - 0.045, px + 0.05, py + 0.045, 0.006), 0.1055, 0.112));
         bracket.put(CarZinc, ...[-0.036, 0.036].flatMap((a) => [-0.031, 0.031].map((b) => discAt(px + a, py + b, 0.0055, 0.102, 0.1055, { segments: 6 }))));
       }
-      const swing = part(car), end = arm.upper;
+      const swing = new Part(car), end = arm.upper;
       swing.put(Aluminum, plate(hull([[-arm.lower, 0, 0.0165], [0, 0, 0.026], ...(end > 0 ? [[end, 0, 0.0155]] : [])]), z0, z1, { bevel: 0.001 }));
       swing.put(Zinc, disc(0.021, z1, 0.1056), disc(0.016, z0 - 0.0045, z0), discAt(end, 0, 0.0062, Z.link[0] - 0.002, z1 + 0.002), discAt(end, 0, 0.0125, Z.link[1], z0));
       swing.put(Brass, discAt(-arm.lower, 0, 0.011, z0 - 0.0006, z1 + 0.0006), disc(0.0085, z0 - 0.008, z0 - 0.0045, { segments: 6 }), discAt(end, 0, 0.0095, Z.link[0] - 0.0052, Z.link[0] - 0.0004, { segments: 6 }));
 
       // The connecting link: two bars lapped and bolted, to set its length.
-      const link = part(car), l = arm.link, [k0, k1] = Z.link, mid = (k0 + k1) / 2;
+      const link = new Part(car), l = arm.link, [k0, k1] = Z.link, mid = (k0 + k1) / 2;
       const bar = (from, to, a, b) => plate(hull([[from, 0, 0.0125], [to, 0, 0.0125]]), a, b, { holes: [roundRect(0.5 * l - 0.075, -0.0034, 0.5 * l + 0.075, 0.0034, 0.0033, 4)] });
       link.put(Zinc, bar(0, 0.5 * l + 0.09, k0 + 0.0001, mid - 0.0001), bar(0.5 * l - 0.09, l, mid + 0.0001, k1 - 0.0001));
       for (const v of [-0.05, 0.05]) link.put(Brass, discAt(0.5 * l + v, 0, 0.0075, k0 - 0.0045, k0 + 0.0001, { segments: 6 }), discAt(0.5 * l + v, 0, 0.0075, k1 - 0.0001, k1 + 0.0016, { segments: 6 }));
@@ -348,19 +343,15 @@ const Movfr = (() => {
 
     // The plain bracket and link on a door the clutch isn't on, or that has no
     // clutch: the link's part, turned about the bracket's pin.
-    static buildDoorLink(door, arm, way, visible) {
+    static buildDoorLink(door, arm, way) {
       const x = way * arm.hubAt, y = Hd - arm.hubDown, bracket = new Part(door), link = new Part(door).at(x, y);
       bracket.put(CarZinc, box(x - 0.045, y - 0.05, 0.121, x + 0.045, y + 0.05, 0.125), box(x - 0.02, y - 0.05, 0.1, x + 0.02, y - 0.046, 0.121), box(x - 0.02, y + 0.046, 0.1, x + 0.02, y + 0.05, 0.121), box(x - 0.02, y - 0.05, 0.096, x + 0.02, y + 0.05, 0.1),
                   ...[-0.034, 0.034].flatMap((a) => [-0.036, 0.036].map((b) => discAt(x + a, y + b, 0.0055, 0.117, 0.121, { segments: 6 }))));
       link.put(Aluminum, plate(hull([[0, 0, 0.015], [arm.clutchLink, 0, 0.0125]]), 0.0868, 0.0918, { bevel: 0.001 }));
       link.put(Zinc, disc(0.0062, 0.084, 0.0962), discAt(arm.clutchLink, 0, 0.0062, 0.086, 0.1022));
       link.put(Brass, disc(0.0105, 0.0812, 0.0866, { segments: 6 }), at(bolt(0, 0, 0.1022, 0.0055), arm.clutchLink, 0));
-      visible.push(bracket, link);
       return link;
     }
-
-    get visible() { return this.op.visible; }
-    set visible(on) { for (const part of this.parts) part.visible = on; }
 
     // Everything as the mechanism and the board have it.
     pose(mechanism, control, power) {
@@ -431,139 +422,5 @@ const Movfr = (() => {
 
     // For the tests.
     static Sizes = { ChainRadius, SprocketRadius, ShaftsApart, ChainPairs, Wrap, StopAt, StopRadius, StopHalf };
-  };
-})();
-
-// ---- The Windows app's operator. ----
-//
-// Two belts from the motor to a big drive pulley, and a crank whose link goes
-// straight to the car door's right panel. The left one follows by a relating
-// cable.
-const LinkOperator = (() => {
-  const M = Mechanism;
-  const { box, disc, discAt, lathe, circle, rect, roundRect, hull, plate, bolt, Shape } = Shapes;
-  const { Paint, Lit, lamp, at, runX, strut, sheave, sector, belt } = Look;
-  const { Zinc, Bright, Aluminum, Rubber, Nylon, Brass, Casting, Tag, StopRed, HeaderPaint, GrayPaint, CarPaint } = Paint;
-  const { cos, sin, PI } = Math;
-  const Hd = Entrance.Height;
-
-  const PulleyY = Hd + 0.42, LinkPinAt = 0.3, DriveRadius = 0.18, StopRadius = 0.15, StopRoller = 0.02, StopAhead = (70 * PI) / 180;
-  const Intermediate = [-0.5, Hd + 0.74], Motor = [-0.86, Hd + 0.5];
-  const IntermediateBig = 0.1, IntermediateSmall = 0.02, MotorPulley = 0.025, MotorRadius = 0.11;
-  const SheaveX = 1.205, SheaveRadius = 0.02;
-  const Z = { cable: 0.137, frame: [0.2, 0.206], firstBelt: [0.212, 0.226], secondBelt: [0.232, 0.25], stop: [0.2505, 0.2575], crank: [0.26, 0.268], link: [0.271, 0.277] };
-
-  return class LinkOperator {
-    constructor(car, doors, mechanism) {
-      this.lamps = {};
-      const op = (this.op = new Part(car));
-      this.drive = [LinkPinAt - mechanism.reachShut, PulleyY];
-      const [dx, dy] = this.drive, [mx, my] = Motor, [ix, iy] = Intermediate;
-      this.parts = [op];
-
-      // The header, and the car door's relating cable.
-      const cy = Hd + 0.3;
-      op.put(CarPaint, box(-1.27, Hd + 0.165, 0.112, 1.27, Hd + 0.36, 0.118), box(-1.27, Hd + 0.354, 0.118, 1.27, Hd + 0.36, 0.2));
-      op.put(Zinc, runX(-SheaveX, SheaveX, cy + SheaveRadius, Z.cable), runX(-SheaveX, SheaveX, cy - SheaveRadius, Z.cable));
-      for (const x of [-SheaveX, SheaveX]) {
-        op.put(Nylon, at(sheave(SheaveRadius, Z.cable), x, cy));
-        op.put(Zinc, bolt(x, cy, Z.cable + 0.006, 0.006), discAt(x, cy, 0.005, 0.118, 0.14));
-      }
-      doors.forEach((door, i) => {
-        const clipY = i === 0 ? cy + SheaveRadius : cy - SheaveRadius, x = i === 0 ? 0.45 : -0.45, clip = new Part(door);
-        clip.put(Zinc, box(x - 0.012, Hd, 0.1612, x + 0.012, clipY + 0.012, 0.1642), box(x - 0.014, clipY - 0.008, Z.cable - 0.005, x + 0.014, clipY + 0.008, 0.1612), bolt(x, clipY, 0.1642, 0.0045));
-        this.parts.push(clip);
-      });
-      // The bracket up from the door to the link's pin, jogged out to it.
-      const pinY = PulleyY - M.Drop, own = new Part(doors[0]);
-      own.put(Zinc, box(LinkPinAt - 0.02, Hd + 0.002, 0.1612, LinkPinAt + 0.02, Hd + 0.212, 0.1672), box(LinkPinAt - 0.02, Hd + 0.206, 0.1612, LinkPinAt + 0.02, Hd + 0.212, 0.26),
-              plate(roundRect(LinkPinAt - 0.02, Hd + 0.206, LinkPinAt + 0.02, pinY + 0.022, 0.006), 0.254, 0.26), bolt(LinkPinAt, Hd + 0.016, 0.1672, 0.006), bolt(LinkPinAt, Hd + 0.05, 0.1672, 0.006));
-      this.parts.push(own);
-
-      op.put(GrayPaint, plate(roundRect(-1.02, Hd + 0.24, 0.24, Hd + 0.9, 0.02), ...Z.frame, {
-        holes: [sector(0.047, 0.158, 0.03, PI - 0.03, 40).map(([x, y]) => [dx + x, dy + y]), circle(mx, my, MotorRadius - 0.004, 40), roundRect(-0.66, Hd + 0.3, -0.32, Hd + 0.52, 0.03), roundRect(-0.3, Hd + 0.76, 0.17, Hd + 0.86, 0.02)] }));
-      for (const x of [-0.95, -0.28, 0.16]) op.put(GrayPaint, box(x - 0.025, Hd + 0.33, 0.118, x + 0.025, Hd + 0.352, 0.2), bolt(x, Hd + 0.341, 0.206, 0.007));
-
-      // The motor, finned, its end bells and terminal box.
-      const fins = [];
-      for (let k = 0; k < 30; ++k) for (const [r, d] of [[0.095, 0.1], [MotorRadius, 0.36], [MotorRadius, 0.64], [0.095, 0.9]]) {
-        const a = (2 * PI * (k + d)) / 30;
-        fins.push([mx + r * cos(a), my + r * sin(a)]);
-      }
-      op.put(HeaderPaint, plate(fins, 0.075, 0.18, { crease: 0.1 }), at(lathe([[0, 0.18], [0.1, 0.18], [0.1, 0.19], [0.085, 0.202], [0.03, 0.208], [0, 0.208]], 48), mx, my),
-             at(lathe([[0, 0.056], [0.08, 0.058], [0.1, 0.066], [0.1, 0.075], [0, 0.075]], 48), mx, my), box(mx - 0.05, my + MotorRadius - 0.012, 0.09, mx + 0.05, my + MotorRadius + 0.05, 0.165, 0.004));
-      op.put(Bright, discAt(mx, my, 0.0095, 0.2, 0.23));
-
-      // The belts, and the pulleys they run on.
-      op.put(Rubber, belt(Motor, MotorPulley, Intermediate, IntermediateBig, Z.firstBelt[0] + 0.002, Z.firstBelt[1] - 0.002), belt(Intermediate, IntermediateSmall, this.drive, DriveRadius, Z.secondBelt[0] + 0.002, Z.secondBelt[1] - 0.002));
-      op.put(Zinc, discAt(ix, iy, 0.02, 0.206, 0.211), discAt(dx, dy, 0.035, 0.206, 0.231));
-
-      // A cast pulley: a rim with flanges round a web with holes in it.
-      const ring = (count, hole, r) => Array.from({ length: count }, (_, k) => { const a = (2 * PI * (k + 0.5)) / count + 0.17; return circle(r * cos(a), r * sin(a), hole, 20); });
-      const pulley = (r, [z0, z1], holes) => {
-        const s = lathe([[r - 0.012, z0 + 0.0002], [r + 0.004, z0 + 0.0002], [r + 0.004, z0 + 0.0014], [r, z0 + 0.002], [r, z1 - 0.002], [r + 0.004, z1 - 0.0014], [r + 0.004, z1 - 0.0002], [r - 0.012, z1 - 0.0002], [r - 0.012, z0 + 0.0002]], 72);
-        const zm = (z0 + z1) / 2;
-        return s.add(plate(circle(0, 0, r - 0.011, 72), zm - 0.0025, zm + 0.0025, { holes }));
-      };
-      this.motorPulley = new Part(op).at(mx, my);
-      this.motorPulley.put(Aluminum, disc(MotorPulley, Z.firstBelt[0], Z.firstBelt[1]), disc(MotorPulley + 0.004, Z.firstBelt[1] - 0.0012, Z.firstBelt[1] + 0.001));
-      this.motorPulley.put(Casting, box(-0.002, 0.008, Z.firstBelt[1], 0.002, 0.021, Z.firstBelt[1] + 0.0016));
-      this.intermediate = new Part(op).at(ix, iy);
-      this.intermediate.put(Aluminum, pulley(IntermediateBig, Z.firstBelt, ring(5, 0.021, 0.056)), disc(0.024, Z.firstBelt[0], Z.firstBelt[1] + 0.004), disc(IntermediateSmall, Z.firstBelt[1], Z.secondBelt[1]),
-                            disc(IntermediateSmall + 0.004, Z.secondBelt[1] - 0.001, Z.secondBelt[1] + 0.001));
-      this.intermediate.put(Zinc, bolt(0, 0, Z.secondBelt[1] + 0.001, 0.007));
-      this.pulley = new Part(op).at(dx, dy);
-      this.pulley.put(Aluminum, pulley(DriveRadius, Z.secondBelt, ring(6, 0.036, 0.108)), disc(0.045, Z.secondBelt[0], Z.secondBelt[1] + 0.008));
-      // The stop roller, ahead of the crank, on a boss on the web, and the
-      // crank arm.
-      const sx = StopRadius * cos(StopAhead), sy = StopRadius * sin(StopAhead);
-      this.pulley.put(Aluminum, discAt(sx, sy, 0.012, 0.238, 0.2496));
-      this.pulley.put(Rubber, discAt(sx, sy, StopRoller, Z.stop[0], Z.stop[1], { bore: 0.008 }));
-      this.pulley.put(StopRed, plate(hull([[0, 0, 0.032], [M.Crank, 0, 0.018]]), ...Z.crank, { bevel: 0.0012 }));
-      this.pulley.put(Zinc, discAt(sx, sy, 0.0082, Z.stop[0] - 0.001, Z.stop[1] + 0.0008), disc(0.024, 0.25, Z.crank[1] + 0.003), bolt(0, 0, Z.crank[1] + 0.003, 0.012), discAt(M.Crank, 0, 0.007, Z.crank[0] - 0.003, Z.link[1] + 0.004), bolt(M.Crank, 0, Z.link[1], 0.008));
-      // The stop plates, on the frame outside the pulley, shut and open.
-      const gap = (StopRoller + 0.007) / StopRadius, stops = new Part(op).at(dx, dy);
-      for (const a of [mechanism.phiShut + StopAhead + gap, mechanism.phiShut - mechanism.psiOpen + StopAhead - gap]) {
-        const arm = new Shape().add(plate(rect(StopRadius - 0.032, -0.006, 0.232, 0.006), Z.stop[0] + 0.0004, Z.stop[1] - 0.0004), box(0.2, -0.009, Z.frame[1], 0.232, 0.009, Z.stop[0] + 0.001));
-        stops.put(Brass, arm.turnZ(a));
-      }
-
-      // The link, from the crank's end to the bracket's pin.
-      this.connecting = new Part(op).put(Zinc, strut(0.012, ...Z.link));
-      this.connectingEnd = new Part(op).put(Zinc, disc(0.018, Z.link[0] - 0.0004, Z.link[1] + 0.0004), disc(0.007, 0.258, Z.link[1] + 0.003), bolt(0, 0, Z.link[1], 0.008));
-      this.connectingStart = new Part(op).put(Zinc, disc(0.018, Z.link[0] - 0.0004, Z.link[1] + 0.0004));
-
-      // The control board's cabinet, with its lamps for the two limits.
-      const [cx0, cx1, cy0, cy1] = [-0.27, 0.1, Hd + 0.68, Hd + 0.86];
-      op.put(GrayPaint, box(cx0, cy0, Z.frame[1], cx1, cy1, 0.25, 0.004));
-      op.put(Aluminum, box(cx0 + 0.012, cy0 + 0.012, 0.25, cx1 - 0.012, cy1 - 0.012, 0.2515));
-      op.put(Tag, box(cx0 + 0.03, cy1 - 0.055, 0.2514, cx0 + 0.11, cy1 - 0.03, 0.252, 0.0001));
-      ['closeLimit', 'openLimit'].forEach((name, k) => {
-        op.put((this.lamps[name] = lamp(Lit.Amber)), at(disc(0.005, 0, 0.004, { bevel: 0.0018 }), cx1 - 0.075 + 0.03 * k, cy1 - 0.042, 0.2512));
-      });
-    }
-
-    set visible(on) { for (const part of this.parts) part.visible = on; }
-
-    pose(mechanism, control, power) {
-      const phi = mechanism.crankAngle, [dx, dy] = this.drive;
-      this.pulley.at(dx, dy, 0, phi);
-      this.intermediate.at(...Intermediate, 0, (phi * M.Reduction) / M.FirstStage);
-      this.motorPulley.at(...Motor, 0, phi * M.Reduction);
-      const tip = [dx + M.Crank * cos(phi), dy + M.Crank * sin(phi), 0], pin = [mechanism.car[0] + LinkPinAt, PulleyY - M.Drop];
-      this.connecting.stretch(tip, pin);
-      this.connectingStart.at(tip[0], tip[1]);
-      this.connectingEnd.at(...pin);
-      for (const name of ['closeLimit', 'openLimit']) this.lamps[name].glow = power && control[name] ? 1 : 0;
-    }
-
-    labels(add, mechanism) {
-      const [dx, dy] = this.drive, z = mechanism.z, phi = mechanism.crankAngle;
-      add('motor', Motor[0] - 0.07, Motor[1] + 0.07 + z, 0.2);
-      add('drive pulley', dx - 0.12, dy - 0.1 + z, 0.25);
-      add('control board', -0.24, Hd + 0.72 + z, 0.25);
-      add('crank arm', dx + 0.75 * M.Crank * cos(phi), dy + 0.75 * M.Crank * sin(phi) + z, 0.268);
-      add('connecting link', (dx + M.Crank * cos(phi) + mechanism.car[0] + LinkPinAt) / 2, (dy + M.Crank * sin(phi) + PulleyY - M.Drop) / 2 + z, 0.277);
-    }
   };
 })();

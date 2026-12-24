@@ -32,10 +32,8 @@ const Look = (() => {
     Casting: { color: [0.028, 0.029, 0.031], rough: 0.5, metal: 0.25 },
     BlackSteel: { color: [0.02, 0.021, 0.023], rough: 0.36 },
     Insulator: { color: [0.012, 0.012, 0.012], rough: 0.32 },
-    // What stands between the car and the rollers: the Otis vane's blade back
-    // of them, and the GAL clutch's base.
+    // The clutch's base, which stands between the car and the rollers.
     CarPlate: { color: [0.66, 0.67, 0.68], metal: 1, rough: 0.34, phantom: true },
-    VaneBack: { ...VanePaint, phantom: true },
     Tag: { color: [0.9, 0.62, 0.03], rough: 0.5 },
     StopRed: { color: [0.5, 0.05, 0.035], rough: 0.4 },
     // The MOVFR: its wheels' gray casting, chain, motor, drive and board.
@@ -105,6 +103,8 @@ const Look = (() => {
   // Plain letters, each a few strokes on a grid 4 across and 6 high.
   const Strokes = {
     A: [[0, 0, 2, 6], [2, 6, 4, 0], [0.8, 2.2, 3.2, 2.2]], B: [[0, 0, 0, 6], [0, 6, 3.4, 6], [3.4, 6, 3.4, 3], [0, 3, 4, 3], [4, 3, 4, 0], [4, 0, 0, 0]], C: [[4, 6, 0, 6], [0, 6, 0, 0], [0, 0, 4, 0]], D: [[0, 0, 0, 6], [0, 6, 3, 6], [3, 6, 4, 4.8], [4, 4.8, 4, 1.2], [4, 1.2, 3, 0], [3, 0, 0, 0]],
+    0: [[0, 0, 0, 6], [0, 6, 4, 6], [4, 6, 4, 0], [4, 0, 0, 0], [0.8, 1.2, 3.2, 4.8]], 3: [[0, 6, 4, 6], [4, 6, 4, 0], [4, 0, 0, 0], [1, 3, 4, 3]], 4: [[0, 6, 0, 2.6], [0, 2.6, 4, 2.6], [3, 6, 3, 0]],
+    H: [[0, 0, 0, 6], [4, 0, 4, 6], [0, 3, 4, 3]], K: [[0, 0, 0, 6], [0, 2.4, 4, 6], [1.3, 3.5, 4, 0]],
     E: [[4, 6, 0, 6], [0, 6, 0, 0], [0, 0, 4, 0], [0, 3, 3, 3]], F: [[4, 6, 0, 6], [0, 6, 0, 0], [0, 3, 3, 3]],
     G: [[4, 6, 0, 6], [0, 6, 0, 0], [0, 0, 4, 0], [4, 0, 4, 3], [4, 3, 2.2, 3]], I: [[2, 0, 2, 6], [1, 6, 3, 6], [1, 0, 3, 0]],
     L: [[0, 6, 0, 0], [0, 0, 4, 0]], M: [[0, 0, 0, 6], [0, 6, 2, 2.6], [2, 2.6, 4, 6], [4, 6, 4, 0]], N: [[0, 0, 0, 6], [0, 6, 4, 0], [4, 0, 4, 6]],

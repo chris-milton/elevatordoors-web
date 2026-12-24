@@ -10,7 +10,7 @@ function ShapeTests(test, check) {
     if (!built.has(kind)) built.set(kind, new Scene(kind));
     return (scene = built.get(kind));
   };
-  const { Rubber, VanePaint, Bright, Zinc, Copper, Casting, Insulator, Olive, Nylon, StopRed } = Look.Paint;
+  const { Rubber, VanePaint, Bright, Zinc, Copper, Insulator, Olive, Nylon, StopRed } = Look.Paint;
   const mm = (v) => `${(v * 1000).toFixed(2)} mm`;
 
   // Every part, with where it stands.
@@ -63,15 +63,15 @@ function ShapeTests(test, check) {
     return Math.max(deepest, depth);
   }, -Infinity);
 
-  function show(equipment, kind = Entrance.center) {
+  function show(kind = Entrance.center) {
     const doors = new Doors();
-    doors.fit(equipment, kind.key);
+    doors.setEntrance(kind.key);
     use(kind).pose(doors);
     return doors;
   }
   // The doors through a whole cycle, posed as the page would.
-  function through(equipment, look, kind = Entrance.center) {
-    const doors = show(equipment, kind);
+  function through(look, kind = Entrance.center) {
+    const doors = show(kind);
     doors.cycle();
     let frames = 0;
     for (; frames < 1500 && !(frames > 60 && doors.control.state === 'closed' && doors.sim.atRest); ++frames) {
@@ -116,8 +116,8 @@ function ShapeTests(test, check) {
 
   test('The car passes a landing: rollers short of its sill, vanes short of the landing’s', () => {
     const room = [];
-    for (const kind of kinds) for (const equipment of ['gal', 'otis']) {
-      const doors = show(equipment, kind), name = `${kind.key}, ${equipment}`;
+    for (const kind of kinds) {
+      const doors = show(kind), name = kind.key;
       const visitors = [scene.car, scene.hand, scene.gauge, scene.reach, scene.pryArrow, scene.pushArrow];
       // All of the car, doors shut and open, against all that stands on the
       // hoistway's side.
@@ -130,7 +130,7 @@ function ShapeTests(test, check) {
       }
       const rollers = most(corners(scene.hatch[0], null, true), 2), vane = least(corners(scene.carDoor[0], null, true), 2);
       check(rollers - vane > 0.012, `${name}: vane and rollers overlap only ${mm(rollers - vane)}`);
-      if (kind === Entrance.center) room.push(`${equipment} ${mm(rollers - vane)}`);
+      room.push(mm(rollers - vane));
     }
     return `vanes overlap the rollers by ${room.join(', ')}`;
   });
@@ -158,8 +158,8 @@ function ShapeTests(test, check) {
   for (const kind of kinds) test(`The GAL clutch, as drawn: the vanes on the rollers just as the physics has them (${kind.name})`, () => {
     let worst = 0, pressed = 0, held = 0, engaged = 0;
     const tire = (part) => corners(part, [Rubber]);
-    const frames = through('gal', (m) => {
-      const k = m.clutch, lock = tire(scene.bell), pickup = tire(scene.gal), vane = closeVane(most(pickup, 2));
+    const frames = through((m) => {
+      const k = m.clutch, lock = tire(scene.bell), pickup = tire(scene.interlock), vane = closeVane(most(pickup, 2));
       const front = most(corners(scene.sensing, [VanePaint]), 0) - least(lock, 0), rear = most(pickup, 0) - vane.at;
       const want = m.car[0] + k.sensingOut - m.hatch[0] - m.u - Clutch.FrontGap;
       const face = Clutch.EdgeAcross / Math.cos(k.swing) + Clutch.RollerFaceOut * Math.tan(k.swing) - Clutch.EdgeAcross;
@@ -176,7 +176,7 @@ function ShapeTests(test, check) {
 
   for (const kind of [Entrance.center, Entrance.single]) test(`The clutch cam, as drawn, rolls on its roller as it holds the close vane, and clears it after (${kind.name})`, () => {
     let deepest = -Infinity, loosest = 0, clear = 0;
-    through('gal', (m) => {
+    through((m) => {
       const all = everywhere(), roller = Matrix.apply(all.get(scene.closeVane), [0, 0, Clutch.FollowerBehind]);
       const shape = scene.cam.shapes.get(StopRed), rim = [], z = most(corners(scene.cam, [StopRed]), 2);
       // Its outline, in the order it was cut, less the slot.
@@ -198,7 +198,7 @@ function ShapeTests(test, check) {
 
   for (const kind of [Entrance.center, Entrance.two]) test(`The zone lock, as drawn: its tab on the cam’s roller, over the catch at a landing, against it away from one (${kind.name})`, () => {
     const run = (steps) => {
-      const doors = show('gal', kind);
+      const doors = show(kind);
       doors.moveCar(steps);
       doors.advance(8);
       doors.open();
@@ -225,7 +225,7 @@ function ShapeTests(test, check) {
   });
 
   for (const kind of [Entrance.center, Entrance.single]) test(`The hand at the zone lock, as drawn: on the sensing vane, clear of the rest and of the hoistway door (${kind.name})`, () => {
-    const doors = show('gal', kind), m = doors.mechanism;
+    const doors = show(kind), m = doors.mechanism;
     doors.moveCar(12);
     doors.advance(8);
     doors.hold('key', true);
@@ -261,54 +261,25 @@ function ShapeTests(test, check) {
     return `on it within ${mm(worst)}, the close vane ${mm(tightest)} off, the hoistway door ${mm(clear)}`;
   });
 
-  for (const kind of kinds) test(`The 6940A, as drawn: the vane gripped between its rollers (${kind.name})`, () => {
-    let worst = 0, pressed = 0, gripped = 0, plate = -Infinity;
-    show('otis', kind);
-    const rim = corners(scene.otisStill, [Zinc]).filter((p) => p[2] > 0.0225 && p[2] < 0.0265);
-    const frames = through('otis', (m) => {
-      const vane = corners(scene.vane, [VanePaint]), front = most(vane, 0), back = least(vane, 0);
-      const lock = least(corners(scene.latch, [Rubber]), 0);
-      const tires = corners(scene.grip, [Rubber]), big = tires.filter((p) => p[2] > 0.034), grip = most(big, 0);
-      const gap = gaps(m);
-      worst = Math.max(worst, Math.abs(front - lock - gap.front), Math.abs(grip - back - gap.rear));
-      pressed = Math.max(pressed, front - lock, grip - back);
-      if (m.grip < 0.01 && m.frontForce > 20) {
-        check(back - grip + Math.max(0, lock - front) < 0.0013 && lock - front < 0.0009, `loose by ${mm(back - grip)} and ${mm(lock - front)}`);
-        ++gripped;
-      }
-      // The lever's follower, against the edge of the retracting plate.
-      const small = tires.filter((p) => p[2] < 0.0335 && p[0] < least(big, 0));
-      const c = [(least(small, 0) + most(small, 0)) / 2, (least(small, 1) + most(small, 1)) / 2], r = (most(small, 0) - least(small, 0)) / 2;
-      plate = Math.max(plate, r - rim.reduce((v, p) => Math.min(v, Math.hypot(p[0] - c[0], p[1] - c[1])), Infinity));
+  for (const kind of kinds) test(`The beak catches its keeper, as drawn, and clears it on the way by (${kind.name})`, () => {
+    show(kind);
+    const keeper = around(corners(scene.lockBox, [Bright]).map((p) => [p[0], p[1]]));
+    let deepest = -Infinity;
+    through(() => {
+      deepest = Math.max(deepest, inside(keeper, corners(scene.beak, [Copper, Insulator])));
     }, kind);
-    check(worst < 0.0002, `drawn ${mm(worst)} from where the physics has it`);
-    check(pressed < 0.0025, `the vane is ${mm(pressed)} into a roller`);
-    check(gripped > 60, `gripped for only ${gripped} frames`);
-    check(plate < 0.0006, `the follower is ${mm(plate)} into the retracting plate`);
-    return `${frames} frames, gripped in ${gripped}, within ${mm(worst)}, the tires pressed in at most ${mm(pressed)}`;
+    check(deepest < 0.0008, `it passes ${mm(deepest)} into the keeper`);
+    // Locked: behind the keeper's face, and overlapping it by the hook.
+    const nose = corners(scene.beak, [Copper]), lap = most(keeper, 1) - least(nose, 1);
+    check(most(nose, 0) < least(keeper, 0) + 0.0003 && lap > 0.0085, `hooked by ${mm(lap)}`);
+    return `hooked by ${mm(lap)}`;
   });
-
-  for (const [equipment, title, still, latch] of [['gal', 'The beak', 'galStill', 'beak'], ['otis', 'The hook', 'otisStill', 'latch']]) for (const kind of kinds)
-    test(`${title} catches its keeper, as drawn, and clears it on the way by (${kind.name})`, () => {
-      show(equipment, kind);
-      const keeper = around(corners(scene[still], [Bright]).map((p) => [p[0], p[1]]));
-      let deepest = -Infinity;
-      through(equipment, () => {
-        deepest = Math.max(deepest, inside(keeper, corners(scene[latch], [Copper, Insulator, Casting])));
-      }, kind);
-      check(deepest < 0.0008, `it passes ${mm(deepest)} into the keeper`);
-      // Locked: behind the keeper's face, and overlapping it by the hook.
-      const nose = corners(scene[latch], [Copper]);
-      const lap = equipment === 'gal' ? most(keeper, 1) - least(nose, 1) : most(nose, 1) - least(keeper, 1);
-      check(most(nose, 0) < least(keeper, 0) + 0.0003 && lap > 0.0085, `hooked by ${mm(lap)}`);
-      return `hooked by ${mm(lap)}`;
-    });
 
   // The physics gives the link a little spring, up to 1/16 in. here.
   const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   for (const kind of kinds) test(`The MOVFR’s crank, links and arms keep their lengths, as drawn, and are pinned where they meet (${kind.name})`, () => {
     let give = 0;
-    for (const equipment of kind.side ? ['gal', 'otis'] : ['gal']) through(equipment, (m) => {
+    through((m) => {
       const all = everywhere(), point = (part, x, y = 0) => Matrix.apply(all.get(part), [x, y, 0]);
       const { swings, pulley } = scene.movfr, hub = point(pulley, 0);
       swings.forEach(({ arm, swing, link }, i) => {
@@ -318,7 +289,7 @@ function ShapeTests(test, check) {
         // The pins on the pulley's face, turning with it.
         const pins = [...pulley.shapes.get(Look.Paint.Brass).points].length;
         check(pins > 0, 'the crank has no pins');
-        const down = i === 0 && equipment === 'gal' ? scene.clutchLink : scene.doorLinks.find((l) => l.arm === arm && l.panel === i).link;
+        const down = i === 0 ? scene.clutchLink : scene.doorLink.link;
         give = Math.max(give, span(point(swing, -arm.lower), point(down, arm.clutchLink)));
       });
       // The pulley's own crank pin, against the link's end.
@@ -336,7 +307,7 @@ function ShapeTests(test, check) {
     check(Math.abs(length - ChainPairs * Wrap) < 1e-6, `the chain is ${length / Wrap} pairs of links long`);
     const said = [];
     for (const kind of kinds) {
-      const doors = show('gal', kind), gaps = [];
+      const doors = show(kind), gaps = [];
       for (const way of ['close', 'open']) {
         doors[way]();
         doors.advance(5);
@@ -356,19 +327,10 @@ function ShapeTests(test, check) {
     return said.join(', ');
   });
 
-  test('The Windows app’s operator keeps its lengths', () => {
-    through('otis', () => {
-      const all = everywhere(), { connectingEnd, connectingStart, pulley } = scene.plain;
-      const [pin, tip, hub] = [connectingEnd, connectingStart, pulley].map((part) => Matrix.apply(all.get(part), [0, 0, 0]));
-      check(Math.abs(span(pin, tip) - Mechanism.Link) < 0.0016, `the link is ${span(pin, tip)} m`);
-      check(Math.abs(span(hub, tip) - Mechanism.Crank) < 1e-6, `the crank is ${span(hub, tip)} m`);
-    });
-  });
-
   test('Two-speed doors, as drawn: the relating cable’s clips stay between its sheaves, and one panel laps the other and the jambs', () => {
     const kind = Entrance.two;
     let near = Infinity, laps = Infinity;
-    through('gal', (m) => {
+    through((m) => {
       const lead = kind.strike + m.hatch[0], slow = scene.slowAt + m.hatch[1];
       laps = Math.min(laps, lead + kind.width - slow, slow + kind.width - Entrance.Half);
       for (const [fast, back] of [[scene.hatch[0], scene.hatch[1]], [scene.carDoor[0], scene.carDoor[1]]]) {
@@ -385,8 +347,8 @@ function ShapeTests(test, check) {
   });
 
   test('The cab stands clear of the doors, and as wide as they need', () => {
-    for (const kind of kinds) for (const equipment of ['gal', 'otis']) {
-      const doors = show(equipment, kind);
+    for (const kind of kinds) {
+      const doors = show(kind);
       const front = least(corners(scene.cab.front), 2);
       for (let k = 0; k < 5; ++k) {
         if (k === 1) doors.open();
@@ -395,7 +357,7 @@ function ShapeTests(test, check) {
         // The panels, their hangers and the headers' lower parts, up to the
         // cab's top.
         const behind = scene.carDoor.flatMap((door) => corners(door, null, true)).filter((p) => p[1] < Entrance.Height + 0.19);
-        check(most(behind, 2) < front - 0.001, `${kind.key}, ${equipment}: a door reaches ${mm(most(behind, 2) - front)} into the cab`);
+        check(most(behind, 2) < front - 0.001, `${kind.key}: a door reaches ${mm(most(behind, 2) - front)} into the cab`);
       }
     }
   });
@@ -404,7 +366,7 @@ function ShapeTests(test, check) {
     const all = (part) => [...part.shapes.values(), ...part.children.flatMap(all)];
     const eyes = { back: [0, 1.5, 7], left: [-7, 1.5, 0.9], right: [7, 1.5, 0.9] };
     for (const kind of kinds) {
-      const doors = show('gal', kind), { cab } = scene;
+      const doors = show(kind), { cab } = scene;
       for (const [side, eye] of Object.entries(eyes)) for (const phantom of [true, false]) {
         scene.pose(doors, { eye, phantom });
         const { solid, ghost } = Renderer.prototype.gather(scene.root, phantom);

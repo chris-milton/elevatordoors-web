@@ -3,8 +3,7 @@
 // The door operator's control board and its drive, with as much of the car
 // controller's door logic as the doors need: the open and close commands, the
 // reopening device, nudging. Carried over from the Windows app's
-// src/control.cpp, and fitted here with the MOVFR's cams and factory speeds
-// too.
+// src/control.cpp, and fitted here with the MOVFR's cams and factory speeds.
 //
 // Optical cams on the drive pulley split the travel into zones, and in each
 // the board asks the drive for a speed: opening, a slow start (SSO), high
@@ -28,36 +27,29 @@ const Control = (() => {
   const DriveLimit = 1.5 * Mechanism.RatedTorque;
 
   class Control {
-    // The Windows app's cams, as fractions of the drive pulley's travel, and
-    // its speeds, in Hz, and ramps, in Hz a second.
-    static Cams = { closeLimit: 0.012, slowStart: 0.07, mediumOpen: 0.55, finalOpen: 0.92, openLimit: 0.985, finalClose: 0.25 };
-    static Speeds = {
-      slowStart: 9, highOpen: 45, mediumOpen: 24, finalOpen: 8, highClose: 24, finalClose: 6, nudging: 9, hold: 1.5,
-      openAccel: 60, openDecel: 60, closeAccel: 40, closeDecel: 30, closeTorque: 1.3,
-    };
-    // The MOVFR's, set where its manual has them set by the car door's travel:
+    // The cams, as fractions of the drive pulley's travel, set where the
+    // MOVFR's manual has them set by the car door's:
     // slow until the clutch is made up, high speed to three quarters of the
     // way, medium, and final speed over the last 4 in.; closing, high speed
     // until 4 in. are left; the limits 1/4 in. from either end.
-    static movfrCams(mechanism) {
+    static camsFor(mechanism) {
       const inch = 0.0254, { travel } = mechanism.entrance, at = (open) => mechanism.crankShare(open);
       return {
         closeLimit: at(0.25 * inch), slowStart: at(0.5 * inch), mediumOpen: at(0.75 * travel), finalOpen: at(travel - 4 * inch),
         openLimit: at(travel - 0.25 * inch), finalClose: at(4 * inch),
       };
     }
-    // Its speeds as they leave the factory. The ramps too, which are given
+    // Its speeds as they leave the factory, in Hz. The ramps too, which are given
     // there in seconds (4 and 10 opening, 6 and 10 closing), taken here to be
     // for 120 Hz, so that 45 Hz is reached before the medium cam.
-    static MovfrSpeeds = {
+    static Speeds = {
       slowStart: 5, highOpen: 45, mediumOpen: 20, finalOpen: 5, highClose: 19, finalClose: 5, nudging: 9, hold: 2,
       openAccel: 30, openDecel: 12, closeAccel: 20, closeDecel: 12, closeTorque: 1.3,
     };
 
-    // The settings the operator on these doors starts with.
+    // The settings the operator starts with on these doors.
     static defaults(mechanism) {
-      const speeds = mechanism.arms.length ? Control.MovfrSpeeds : Control.Speeds;
-      return { ...speeds, ...mechanism.entrance.control, lightCurtain: true };
+      return { ...Control.Speeds, ...mechanism.entrance.control, lightCurtain: true };
     }
 
     constructor(mechanism) {
@@ -65,15 +57,14 @@ const Control = (() => {
       this.fit(mechanism);
     }
 
-    // Set up for the operator and doors fitted. Settings that were changed
+    // Set up for the doors fitted. Settings that were changed
     // from where the last one started are kept.
     fit(mechanism) {
       const defaults = Control.defaults(mechanism);
       for (const [name, was] of Object.entries(this.settings))
         if (!this.started || was === this.started[name]) this.settings[name] = defaults[name];
       this.started = defaults;
-      this.movfr = mechanism.arms.length > 0;
-      this.cams = this.movfr ? Control.movfrCams(mechanism) : Control.Cams;
+      this.cams = Control.camsFor(mechanism);
       this.reset();
     }
 
@@ -239,7 +230,7 @@ const Control = (() => {
       // of the way it is turning, or quickly round, reversing.
       const way = this.frequency !== 0 ? Math.sign(this.frequency) : target >= 0 ? 1 : -1;
       const rate = target * way < 0 ? ReverseRate
-                 : this.movfr && (this.state === 'open' || this.state === 'closed') ? BrakeRate
+                 : this.state === 'open' || this.state === 'closed' ? BrakeRate
                  : Math.abs(target) > Math.abs(this.frequency) ? (way > 0 ? s.openAccel : s.closeAccel)
                  : way > 0 ? s.openDecel : s.closeDecel;
       const change = target - this.frequency, most = rate * dt;

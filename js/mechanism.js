@@ -5,12 +5,9 @@
 // door, and the hoistway door with its rollers, interlock and closer.
 // entrance.js has the kinds of doors, and what each panel's position means.
 //
-// Center opening and fitted with the Otis 6940A this is the Windows app's
-// src/mechanism.cpp, carried over line for line: the same constants, the same
-// contacts, the same steps, and tests/ checks it against motion recorded from
-// the original. Everything else is this version's own: the GAL MOVFR operator
-// with its drive arms (it works the Otis's side-opening doors too), clutch.js's
-// LWZ-2 clutch, and the side-opening doors.
+// It grew from the Windows app's src/mechanism.cpp, and has its panels, motor,
+// hook and closer. The GAL MOVFR operator with its drive arms, clutch.js's
+// LWZ-2 clutch and the side-opening doors are this version's own.
 const Mechanism = (() => {
   const Gravity = 9.81;
 
@@ -28,15 +25,12 @@ const Mechanism = (() => {
   const BreakdownRatio = 2.5;
   const MagnetizingShare = 0.55;
   const MotorInertia = 0.0028;
-  const IntermediateInertia = 0.004;
   const PulleyInertia = 0.08;
   const CrankFriction = 1.2;
   const CrankViscous = 1.0;
   const CrankStopStiffness = 4e4;
   const CrankStopDamping = 800;
-  // Open, the crank would line up with its link 1/8 in. past the bumpers,
-  // and its open stop holds the door 0.5 mm into them.
-  const DeadCenterBeyond = 0.003;
+  // The crank's open stop holds the door 0.5 mm into its bumpers.
   const OpenStopPreload = 0.0005;
 
   // The connecting link and hangers, and the relating cables, as springs.
@@ -60,9 +54,6 @@ const Mechanism = (() => {
   const LockRate = 150;
   const LockDamping = 1.5;
   const StickyFriction = 5.0;
-  // The Otis's latch bottoms iron on iron.
-  const LatchStopStiffness = 2e6;
-  const LatchStopDamping = 200;
   // The hook on its keeper.
   const HookStiffness = 3e4;
   const HookDamping = 30;
@@ -101,13 +92,7 @@ const Mechanism = (() => {
     depth > 0 ? Math.max(0, stiffness * depth + damping * rate) : 0;
 
   class Mechanism {
-    // The Windows app's operator, its crank and link straight to the car door:
-    // crank arm, link, the drop from the drive pulley's center to the link's
-    // pin, and the belts' reduction, which is the MOVFR's too.
-    static Crank = 0.275;
-    static Link = 0.6;
-    static Drop = 0.03;
-    static FirstStage = 4.0;
+    // The motor's belt and the chain after it, together.
     static Reduction = 36.0;
     static MotorPoles = 6;
     static RatedTorque = 3.12;
@@ -123,23 +108,10 @@ const Mechanism = (() => {
     static ContactDepth = 0.0064;
     static KeeperTop = 0.008;
     static HookRamp = 0.01;
-    // The Otis 6940A: its vane, and the gripping roller's lever, which its
-    // spring swings 3° over dead center onto a stop, and which the plate on
-    // the interlock box swings back 48° over the door's last 2 in.
-    static VaneThickness = 0.0127;
-    static GripArm = 0.0508;
-    static GripOver = 0.0524;
-    static GripSet = Mechanism.FrontGap + Mechanism.LockStroke + 0.0008;
-    static PlateTurn = 0.8378;
-    static PlateReach = 0.0508;
-    static PlateDwell = 0.0032;
-
-    static Zone = 0.0762;
     // An arm in from the landing: how far open it keeps the hoistway door, and
     // the room its hand takes beyond the GAL's sensing vane.
     static ArmAt = 12 * 0.0254;
     static HandRoom = 0.045;
-    static RestrictorStop = 0.1016;
     static ContactReach = 0.0064;
 
     // The clutch cam is set in degrees down from its mark, and the locking cam
@@ -151,13 +123,12 @@ const Mechanism = (() => {
     constructor() {
       this.time = 0;
       this.settings = Mechanism.defaults();
-      this.fit('gal', 'center');
+      this.fit('center');
     }
 
-    // Fits the equipment and hangs the doors, which leaves them shut and
-    // locked, and the settings as they were.
-    fit(equipment, entrance = this.entrance.key) {
-      this.equipment = equipment;
+    // Hangs the doors, which leaves them shut and locked, and the settings as
+    // they were.
+    fit(entrance) {
       this.entrance = Entrance[entrance];
       // How far each panel goes, the car door's and the hoistway door's.
       const { travel, bumper, ratio } = this.entrance;
@@ -165,64 +136,20 @@ const Mechanism = (() => {
       this.hatchTravel = [bumper, bumper / ratio];
       // The MOVFR's drive arms: the one with the clutch, and on a center
       // opening another for the left panel.
-      this.arms = equipment === 'otis' && entrance === 'center' ? [] : this.entrance.arms.map((kind) => new DriveArm(kind));
-      this.clutch = new Clutch(this.arms[0]);
-      this.crankInertia = this.arms.length ? MovfrInertia : CrankInertia;
-      this.fitOperator();
+      this.arms = this.entrance.arms.map((kind) => new DriveArm(kind));
+      const [arm] = this.arms;
+      this.clutch = new Clutch(arm);
+      // Where the crank stands shut and open.
+      this.phiShut = arm.crankShut;
+      this.psiOpen = arm.turned(travel);
+      this.psiStop = arm.turned(travel + OpenStopPreload);
       this.configure(this.settings);
       this.reset();
-    }
-
-    // Where the crank stands shut and open.
-    fitOperator() {
-      const { Crank, Link, Drop } = Mechanism, CarOpen = this.entrance.travel;
-      if (this.arms.length) {
-        const [arm] = this.arms;
-        this.phiShut = arm.crankShut;
-        this.psiOpen = arm.turned(CarOpen);
-        this.psiStop = arm.turned(CarOpen + OpenStopPreload);
-        return;
-      }
-      // The crank's geometry. Open, crank and link would line up a little
-      // past the bumpers; shut, the crank stands a few degrees short of
-      // folding over its link.
-      const extended = Math.sqrt((Crank + Link) * (Crank + Link) - Drop * Drop);
-      this.reachShut = extended - (CarOpen + DeadCenterBeyond);
-      const folded = Math.sqrt((Link - Crank) * (Link - Crank) - Drop * Drop);
-      const phiFold = Math.PI - Math.atan2(Drop, folded);
-      const solve = (lo, hi, target) => {
-        for (let k = 0; k < 80; ++k) {
-          const mid = 0.5 * (lo + hi);
-          if (this.reach(mid) - this.reachShut > target) lo = mid;
-          else hi = mid;
-        }
-        return 0.5 * (lo + hi);
-      };
-      this.phiShut = solve(Math.PI / 2, phiFold, 0);
-      const phiDead = Math.atan2(-Drop, extended);
-      this.psiOpen = this.phiShut - solve(phiDead, Math.PI / 2, CarOpen);
-      this.psiStop = this.phiShut - solve(phiDead, Math.PI / 2, CarOpen + OpenStopPreload);
-    }
-
-    reach(phi) {
-      const { Crank, Link, Drop } = Mechanism;
-      const rise = Drop + Crank * Math.sin(phi);
-      return Crank * Math.cos(phi) + Math.sqrt(Math.max(0, Link * Link - rise * rise));
-    }
-
-    reachRate(phi) {
-      const { Crank, Link, Drop } = Mechanism;
-      const rise = Drop + Crank * Math.sin(phi);
-      const run = Math.sqrt(Math.max(1e-12, Link * Link - rise * rise));
-      return -Crank * Math.sin(phi) - (rise * Crank * Math.cos(phi)) / run;
     }
 
     // How much of the crank's travel has the car door so far open, for the
     // MOVFR's cams.
     crankShare(open) { return this.arms[0].turned(open) / this.psiOpen; }
-
-    linkPosition(psi) { return this.reach(this.phiShut - psi) - this.reachShut; }
-    linkRate(psi) { return -this.reachRate(this.phiShut - psi); }
 
     configure(settings) {
       this.settings = { ...settings };
@@ -239,16 +166,11 @@ const Mechanism = (() => {
       this.carV = [0, 0];
       this.hatch = [0, 0];
       this.hatchV = [0, 0];
-      // Shut, the cam holds the close vane (or the plate the gripping lever)
-      // all the way back, and the hook is home.
-      this.grip = Mechanism.PlateTurn;
-      this.gripV = 0;
-      this.r = Mechanism.gripBack(Mechanism.PlateTurn);
-      this.rV = 0;
+      // Shut, the cam holds the close vane all the way back, and the hook is
+      // home.
       this.clutch.reset(this.settings);
       this.u = this.uV = 0;
       this.z = this.zTarget = 0;
-      this.restricted = false;
       this.obstruction = 'none';
       this.obstructionIn = false;
       this.pry = this.key = this.push = false;
@@ -258,18 +180,10 @@ const Mechanism = (() => {
       this.frontForce = this.rearForce = this.keeperForce = this.obstructionForce = 0;
     }
 
-    static gripBack(turn) {
-      return Mechanism.GripArm * (Math.cos(Mechanism.GripOver) - Math.cos(Mechanism.GripOver - turn));
-    }
-
-    // How far the plate holds the Otis's lever back, the door so far open.
-    static plateTurn(xh) {
-      const { PlateTurn, PlateReach, PlateDwell } = Mechanism;
-      return PlateTurn * clamp((PlateReach - xh) / (PlateReach - PlateDwell), 0, 1);
-    }
-
     setCarTarget(z) { this.zTarget = clamp(z, -0.3, 0.3); }
-    get inZone() { return Math.abs(this.z) <= (this.equipment === 'gal' ? Clutch.Zone : Mechanism.Zone) + 1e-9; }
+    get inZone() { return Math.abs(this.z) <= Clutch.Zone + 1e-9; }
+    // Whether the zone lock has the car door.
+    get restricted() { return this.clutch.locked; }
 
     setObstruction(obstruction) {
       if (obstruction === this.obstruction) return;
@@ -282,14 +196,14 @@ const Mechanism = (() => {
       return this.obstruction === 'hand' ? this.entrance.hand : this.obstruction === 'gauge' ? this.entrance.gauge : 0;
     }
 
-    // Reaching in from the landing to work the GAL's zone lock by hand: the
+    // Reaching in from the landing to work the zone lock by hand: the
     // hoistway door has to stand a foot open, and clear of the sensing vane by
     // the breadth of a hand.
     get vaneInReach() { return this.hatch[0] - this.car[0] - this.arms[0].hubAt - Clutch.SensingFace - this.clutch.sensingOut > Mechanism.HandRoom; }
-    get canReachIn() { return this.equipment === 'gal' && this.hatch[0] > Mechanism.ArmAt - 0.004 && this.vaneInReach; }
+    get canReachIn() { return this.hatch[0] > Mechanism.ArmAt - 0.004 && this.vaneInReach; }
     get handOnVane() { return this.arm === 1; }
 
-    get crankAngle() { return this.arms.length ? this.phiShut + this.psi : this.phiShut - this.psi; }
+    get crankAngle() { return this.phiShut + this.psi; }
     get crankFraction() { return this.psi / this.psiOpen; }
     get motorSpeed() { return Mechanism.Reduction * this.psiV; }
 
@@ -316,8 +230,7 @@ const Mechanism = (() => {
 
     get atRest() {
       const still = 1e-4;
-      if (Math.abs(this.psiV) > still / 10 || Math.abs(this.rV) > still || Math.abs(this.gripV) > 10 * still
-          || Math.abs(this.uV) > still || (this.equipment === 'gal' && (!this.clutch.atRest || this.arm % 1 !== 0)))
+      if (Math.abs(this.psiV) > still / 10 || Math.abs(this.uV) > still || !this.clutch.atRest || this.arm % 1 !== 0)
         return false;
       for (let i = 0; i < 2; ++i)
         if (Math.abs(this.carV[i]) > still || Math.abs(this.hatchV[i]) > still) return false;
@@ -328,7 +241,6 @@ const Mechanism = (() => {
       const M = Mechanism;
       const { car, carV, hatch, hatchV, clutch, arms, carTravel, hatchTravel } = this;
       const { side, panels, ratio } = this.entrance;
-      const otis = this.equipment === 'otis';
       this.time += dt;
 
       // The car levels toward where it was sent.
@@ -337,12 +249,6 @@ const Mechanism = (() => {
         const left = this.zTarget - this.z;
         this.z = Math.abs(left) <= move ? this.zTarget : this.z + (left < 0 ? -move : move);
       }
-      const zone = this.inZone;
-      // Out of the zone, the restrictor catches the car door once it is
-      // within its reach; it can't catch a door standing open wider.
-      if (!otis) this.restricted = clutch.locked;
-      else if (zone) this.restricted = false;
-      else if (car[0] <= M.RestrictorStop && car[1] <= M.RestrictorStop) this.restricted = true;
 
       // Something placed in the doorway goes in once the doors stand wider
       // than it.
@@ -369,15 +275,14 @@ const Mechanism = (() => {
       this.motorTorque = torque;
 
       const fc = [0, 0], fh = [0, 0];
-      let fr = 0, fu = 0;
+      let fu = 0;
 
-      // The crank pushes the car door's leading panel through the link, or
-      // through the drive arm and the clutch link.
+      // The crank pushes the car door's leading panel through the drive arm
+      // and the clutch link.
       for (const arm of arms) arm.turn(this.psi);
       const [first, second] = arms;
-      const rate = first ? first.doorRate : this.linkRate(this.psi);
-      const drawn = first ? first.door : this.linkPosition(this.psi);
-      const fLink = LinkStiffness * (drawn - car[0]) + LinkDamping * (rate * this.psiV - carV[0]);
+      const rate = first.doorRate;
+      const fLink = LinkStiffness * (first.door - car[0]) + LinkDamping * (rate * this.psiV - carV[0]);
       this.linkForce = fLink;
       fc[0] += fLink;
       let crankTorque = M.Reduction * torque - fLink * rate - CrankViscous * this.psiV;
@@ -403,13 +308,11 @@ const Mechanism = (() => {
         fh[1] += ratio * hatchCable;
       }
 
-      // The panels' stops: shut, on each other or the strike jamb; the open
-      // bumpers; and, outside the unlocking zone, the Otis's car door
-      // restrictor.
+      // The panels' stops: shut, on each other or the strike jamb; and the
+      // open bumpers.
       for (let i = 0; i < 2; ++i) {
         fc[i] += stop(-car[i], -carV[i], MeetStiffness, MeetDamping);
         fc[i] -= stop(car[i] - carTravel[i], carV[i], BumperStiffness, BumperDamping);
-        if (otis && this.restricted) fc[i] -= stop(car[i] - M.RestrictorStop, carV[i], BumperStiffness, BumperDamping);
         fh[i] += stop(-hatch[i], -hatchV[i], MeetStiffness, MeetDamping);
         fh[i] -= stop(hatch[i] - hatchTravel[i], hatchV[i], BumperStiffness, BumperDamping);
       }
@@ -417,62 +320,27 @@ const Mechanism = (() => {
       // The closer pulls the hoistway door shut.
       fh[0] -= this.closerMass * Gravity;
 
-      // The GAL's clutch has the pickup rollers and the car door between its
-      // vanes, and the crank turns its cam.
-      this.frontForce = this.rearForce = 0;
-      if (!otis) {
-        // The arm keeps the hoistway door from closing on it. The hand comes
-        // off the sensing vane where the car door carries that out of reach,
-        // and out altogether once the clutch has the hoistway door.
-        if (this.reaching && clutch.frontForce > 0 && car[0] > M.ArmAt) this.reaching = false;
-        this.arm = clamp(this.arm + (this.reaching && this.vaneInReach ? ArmRate : -ArmRate) * dt, 0, 1);
-        if (this.reaching) fh[0] += stop(M.ArmAt - hatch[0], -hatchV[0], HandStiffness, HandDamping);
-        clutch.step(dt, car[0], carV[0], hatch[0], hatchV[0], this.u, this.uV, zone, this.handOnVane);
-        this.frontForce = clutch.frontForce;
-        this.rearForce = clutch.rearForce;
-        fc[0] += clutch.onCar;
-        fh[0] += clutch.onHatch;
-        fu += clutch.onLock;
-        crankTorque += clutch.onCrank;
-      } else {
-        // The Otis's vane bears on the lock roller from the center side, and
-        // the gripping roller on the vane from the other. The vane's push on
-        // it turns its lever only as far as the arm stands out of square to
-        // the vane: back below dead center, onto its stop above it.
-        const lever = M.GripArm * Math.sin(this.grip - M.GripOver);
-        if (zone) {
-          const front = car[0] - hatch[0] - this.u - M.FrontGap;
-          const frontRate = carV[0] - (hatchV[0] + this.uV);
-          this.frontForce = stop(front, frontRate, VaneStiffness, VaneDamping);
-          fc[0] -= this.frontForce;
-          fh[0] += this.frontForce;
-          fu += this.frontForce;
-
-          const rear = hatch[0] - car[0] + M.GripSet - this.r;
-          const rearRate = hatchV[0] - carV[0] - this.rV;
-          this.rearForce = stop(rear, rearRate, VaneStiffness, VaneDamping);
-          fh[0] -= this.rearForce;
-          fc[0] += this.rearForce;
-          fr += this.rearForce * lever;
-        }
-
-        // Its spring presses the lever toward its stop, and the interlock
-        // box's plate holds it back over the hoistway door's last 2 in.
-        fr -= GripPreload + GripRate * Math.max(0, this.grip) + GripDamping * this.gripV;
-        fr += stop(-this.grip, -this.gripV, GripStiffness, GripStopDamping);
-        const slope = hatch[0] > M.PlateDwell && hatch[0] < M.PlateReach ? M.PlateTurn / (M.PlateReach - M.PlateDwell) : 0;
-        const held = M.PlateTurn * clamp((M.PlateReach - hatch[0]) / (M.PlateReach - M.PlateDwell), 0, 1);
-        const press = stop(held - this.grip, -slope * hatchV[0] - this.gripV, GripStiffness, GripStopDamping);
-        fr += press;
-        fh[0] += press * slope;
-      }
+      // The clutch has the pickup rollers and the car door between its vanes,
+      // and the crank turns its cam. The arm keeps the hoistway door from
+      // closing on it. The hand comes off the sensing vane where the car door
+      // carries that out of reach, and out altogether once the clutch has the
+      // hoistway door.
+      if (this.reaching && clutch.frontForce > 0 && car[0] > M.ArmAt) this.reaching = false;
+      this.arm = clamp(this.arm + (this.reaching && this.vaneInReach ? ArmRate : -ArmRate) * dt, 0, 1);
+      if (this.reaching) fh[0] += stop(M.ArmAt - hatch[0], -hatchV[0], HandStiffness, HandDamping);
+      clutch.step(dt, car[0], carV[0], hatch[0], hatchV[0], this.u, this.uV, this.inZone, this.handOnVane);
+      this.frontForce = clutch.frontForce;
+      this.rearForce = clutch.rearForce;
+      fc[0] += clutch.onCar;
+      fh[0] += clutch.onHatch;
+      fu += clutch.onLock;
+      crankTorque += clutch.onCrank;
 
       // The lock arm: its weight and spring bear the hook home, and it
       // bottoms at the end of the roller's stroke.
       fu -= LockWeight + LockRate * Math.max(0, this.u) + LockDamping * this.uV;
       fu += stop(-this.u, -this.uV, VaneStiffness, VaneDamping);
-      fu -= otis ? stop(this.u - M.LockStroke, this.uV, LatchStopStiffness, LatchStopDamping)
-                 : stop(this.u - M.LockStroke, this.uV, VaneStiffness, VaneDamping);
+      fu -= stop(this.u - M.LockStroke, this.uV, VaneStiffness, VaneDamping);
       if (this.key) fu += KeyForce;
 
       // The hook on its keeper. Within the hook's play it may drop home.
@@ -541,8 +409,8 @@ const Mechanism = (() => {
       };
       const friction = Math.max(0.05, this.settings.friction);
 
-      this.psiV += (crankTorque / this.crankInertia) * dt;
-      this.psiV = rub(this.psiV, CrankFriction / this.crankInertia);
+      this.psiV += (crankTorque / CrankInertia) * dt;
+      this.psiV = rub(this.psiV, CrankFriction / CrankInertia);
       for (let i = 0; i < 2; ++i) {
         const hatchMass = i === 0 ? this.hatchMass + this.closerMass : this.hatchMass;
         carV[i] += ((fc[i] - PanelViscous * carV[i]) / this.carMass) * dt;
@@ -550,7 +418,6 @@ const Mechanism = (() => {
         hatchV[i] += ((fh[i] - PanelViscous * hatchV[i]) / hatchMass) * dt;
         hatchV[i] = rub(hatchV[i], (HatchDrag * friction * Gravity * this.hatchMass) / hatchMass);
       }
-      if (otis) this.gripV += (fr / GripInertia) * dt;
       this.uV += (fu / LockMass) * dt;
       if (this.settings.stickyLock) this.uV = rub(this.uV, StickyFriction / LockMass);
 
@@ -559,32 +426,14 @@ const Mechanism = (() => {
         car[i] += carV[i] * dt;
         hatch[i] += hatchV[i] * dt;
       }
-      if (otis) {
-        this.grip += this.gripV * dt;
-        this.r = M.gripBack(this.grip);
-        this.rV = M.GripArm * Math.sin(this.grip - M.GripOver) * this.gripV;
-      }
       this.u += this.uV * dt;
     }
   }
 
   // What turns with the drive pulley, reckoned there: the motor, the
-  // intermediate shaft, and the pulley. The MOVFR's belt and chain each step
+  // intermediate shaft, and the pulley. The belt and chain each step
   // down about six to one, over pulleys of cast aluminum.
-  const MovfrInertia = MotorInertia * Mechanism.Reduction * Mechanism.Reduction + 0.025 * 6 * 6 + PulleyInertia;
-  const CrankInertia = MotorInertia * Mechanism.Reduction * Mechanism.Reduction
-                       + IntermediateInertia * (Mechanism.Reduction / Mechanism.FirstStage)
-                             * (Mechanism.Reduction / Mechanism.FirstStage)
-                       + PulleyInertia;
-  // The Otis's gripping lever, reckoned about its pivot: its torsion spring
-  // snaps it over center, yet is light enough that the closer can still press
-  // its follower along the plate.
-  const GripInertia = 0.15 * Mechanism.GripArm * Mechanism.GripArm;
-  const GripPreload = 0.4;
-  const GripRate = 0.45;
-  const GripDamping = 6 * Mechanism.GripArm * Mechanism.GripArm;
-  const GripStiffness = VaneStiffness * Mechanism.GripArm * Mechanism.GripArm;
-  const GripStopDamping = VaneDamping * Mechanism.GripArm * Mechanism.GripArm;
+  const CrankInertia = MotorInertia * Mechanism.Reduction * Mechanism.Reduction + 0.025 * 6 * 6 + PulleyInertia;
 
   // An induction motor's torque for its slip, on constant volts per hertz
   // (Kloss).

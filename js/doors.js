@@ -80,14 +80,12 @@ const Doors = (() => {
       this.wake();
     }
 
-    // Fitting other equipment, or other doors, leaves them shut and locked, at
-    // rest, and what was adjusted as it was.
-    setEquipment(key) { this.fit(key, this.mechanism.entrance.key); }
-    setEntrance(key) { this.fit(this.mechanism.equipment, key); }
-    fit(equipment, entrance) {
-      if (equipment === this.mechanism.equipment && entrance === this.mechanism.entrance.key) return;
+    // Hanging other doors leaves them shut and locked, at rest, and what was
+    // adjusted as it was.
+    setEntrance(key) {
+      if (key === this.mechanism.entrance.key) return;
       const power = this.sim.power;
-      this.sim.fit(equipment, entrance);
+      this.sim.fit(key);
       this.sim.power = power;
       this.cycling = false;
       this.wake();
@@ -108,7 +106,7 @@ const Doors = (() => {
       this.mechanism[what] = on;
       this.wake();
     }
-    // Reaching in to the GAL's zone lock, which takes an open hoistway door;
+    // Reaching in to the zone lock, which takes an open hoistway door;
     // or letting go of it. Says whether it could.
     reachIn(on) {
       const m = this.mechanism;
@@ -139,8 +137,7 @@ const Doors = (() => {
       this.onchange();
     }
 
-    // Everything back as it was at the start. The equipment and doors fitted
-    // stay.
+    // Everything back as it was at the start. The doors fitted stay.
     reset() {
       this.mechanism.configure(Mechanism.defaults());
       this.control.configure(Control.defaults(this.mechanism));

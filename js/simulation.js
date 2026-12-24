@@ -18,9 +18,9 @@ class Simulation {
     this.reset();
   }
 
-  // Other equipment, or other doors, shut and at rest.
-  fit(equipment, entrance = this.mechanism.entrance.key) {
-    this.mechanism.fit(equipment, entrance);
+  // Other doors, shut and at rest.
+  fit(entrance) {
+    this.mechanism.fit(entrance);
     this.control.fit(this.mechanism);
     this.reset();
   }
