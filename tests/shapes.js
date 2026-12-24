@@ -400,6 +400,25 @@ function ShapeTests(test, check) {
     }
   });
 
+  test('See-through, every wall of the cab is there and clear; otherwise they are solid, and open toward the eye', () => {
+    const all = (part) => [...part.shapes.values(), ...part.children.flatMap(all)];
+    const eyes = { back: [0, 1.5, 7], left: [-7, 1.5, 0.9], right: [7, 1.5, 0.9] };
+    for (const kind of kinds) {
+      const doors = show('gal', kind), { cab } = scene;
+      for (const [side, eye] of Object.entries(eyes)) for (const phantom of [true, false]) {
+        scene.pose(doors, { eye, phantom });
+        const { solid, ghost } = Renderer.prototype.gather(scene.root, phantom);
+        for (const name of Object.keys(eyes)) {
+          const own = new Set(all(cab[name])), count = (items) => items.filter(({ shape }) => own.has(shape)).length;
+          const where = `${kind.key}, the ${name} wall from the ${side}${phantom ? ', see-through' : ''}`;
+          if (phantom) check(count(ghost) > 0 && count(solid) === 0, `${where}: ${count(solid)} solid, ${count(ghost)} clear`);
+          else check(count(ghost) === 0 && (count(solid) > 0) === (name !== side), `${where}: ${count(solid)} solid, ${count(ghost)} clear`);
+        }
+      }
+      scene.pose(doors);
+    }
+  });
+
   test('Zooming keeps what is under the pointer there', () => {
     const camera = new Camera(), view = () => Renderer.prototype.view.call({ room: Renderer.Entrance }, camera, 1000, 800);
     const where = (p) => { const q = Matrix.apply(view(), p); return [(q[0] / q[3]) * 500, (q[1] / q[3]) * 400]; };
@@ -413,5 +432,23 @@ function ShapeTests(test, check) {
     for (let k = 0; k < 12; ++k) camera.zoom(1.25, null);
     camera.ease(60);
     check(Math.hypot(...camera.target.map((t, i) => t - camera.home.target[i])) < 1e-6, 'zooming out did not come home');
+  });
+
+  test('With shadows off nothing is drawn for them', () => {
+    // A graphics card that only counts what it is given to do.
+    const calls = {}, sources = [];
+    const gl = new Proxy({}, { get: (_, name) => (/^[A-Z0-9_]+$/.test(name) ? name : (...a) => {
+      calls[name] = (calls[name] || 0) + 1;
+      if (name === 'shaderSource') sources.push(a[1]);
+      return name === 'isContextLost' ? false : name === 'getProgramParameter' && a[1] === 'ACTIVE_UNIFORMS' ? 0 : {};
+    }) });
+    const renderer = new Renderer({ width: 1000, height: 800, getContext: () => gl });
+    const root = new Part(), box = () => Shapes.box(0, 0, 0, 1, 1, 1);
+    root.put({ color: [1, 1, 1] }, box()).put({ color: [1, 0, 0] }, box());
+    const look = { phantom: false, top: [0, 0, 0], bottom: [0, 0, 0], edge: [0, 0, 0, 1] };
+    const drawn = (more) => { calls.drawElements = calls.createTexture = 0; sources.length = 0; renderer.draw(root, new Camera(), { ...look, ...more }); return [calls.drawElements, calls.createTexture, sources.some((s) => s.includes('#define SHADOWS'))].join(); };
+    check(drawn({ shadows: false }) === '2,0,false', `without: ${drawn({ shadows: false })}`);
+    check(drawn({}) === '4,1,true', 'not drawn unless told not to');
+    check(drawn({ shadows: false }) === '2,0,false' && drawn({ shadows: true }) === '4,0,false', 'turning them off and on makes something again');
   });
 }

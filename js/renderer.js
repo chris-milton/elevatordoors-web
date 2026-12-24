@@ -77,7 +77,9 @@ const Renderer = (() => {
       gl_Position = uView * p;
     }`;
 
-  const Fragment = `#version 300 es
+  // With shadows or without, where a lesser graphics card is to be spared them.
+  const Fragment = (shadows) => `#version 300 es
+    ${shadows ? '#define SHADOWS' : ''}
     precision highp float;
     precision highp sampler2DShadow;
     in vec3 vPoint, vLocal;
@@ -85,8 +87,10 @@ const Renderer = (() => {
     uniform vec3 uEye, uColor, uSun;
     uniform float uMetal, uRough, uGlow, uTexel, uExposure;
     uniform int uPattern;
+    #ifdef SHADOWS
     uniform mat4 uLight;
     uniform sampler2DShadow uShadow;
+    #endif
     out vec4 color;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -109,6 +113,7 @@ const Renderer = (() => {
       return c;
     }
 
+    #ifdef SHADOWS
     float lit(vec3 n) {
       vec4 q = uLight * vec4(vPoint + n * uTexel * 1.6, 1.0);
       vec3 s = q.xyz * 0.5 + 0.5;
@@ -118,6 +123,9 @@ const Renderer = (() => {
         for (int x = -1; x <= 1; ++x) sum += texture(uShadow, vec3(s.xy + vec2(x, y) * e * 1.7, s.z - 0.0004));
       return sum / 9.0;
     }
+    #else
+    float lit(vec3 n) { return 1.0; }
+    #endif
 
     void main() {
       vec3 n = normalize(vNormal), v = normalize(uEye - vPoint);
@@ -295,7 +303,13 @@ const Renderer = (() => {
         }
         return { p, u: uniforms };
       };
-      this.main = program(Vertex, Fragment);
+      // Made when first drawn with, since most only ever need the one.
+      const mains = new Map();
+      this.main = (shadows) => {
+        if (!mains.has(shadows)) mains.set(shadows, program(Vertex, Fragment(shadows)));
+        return mains.get(shadows);
+      };
+      this.shadowMap = null;
       this.phantom = program(Vertex, Phantom);
       this.shade = program(Vertex, Shade);
       this.range = program(Vertex, Range);
@@ -303,18 +317,6 @@ const Renderer = (() => {
       this.backdrop = program(...Backdrop);
       this.meshes = new WeakMap();
       this.empty = gl.createVertexArray();
-
-      this.shadowMap = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, ShadowSize, ShadowSize);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
-                            [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
-                            [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]])
-        gl.texParameteri(gl.TEXTURE_2D, k, v);
-      this.shadowBuffer = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowMap, 0);
-      gl.drawBuffers([gl.NONE]);
 
       this.pickBuffer = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickBuffer);
@@ -327,6 +329,22 @@ const Renderer = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.enable(gl.DEPTH_TEST);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    // The map the shadows are drawn from, how far from the lamp each thing is.
+    mapShadows() {
+      const gl = this.gl;
+      this.shadowMap = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, ShadowSize, ShadowSize);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+                            [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
+                            [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]])
+        gl.texParameteri(gl.TEXTURE_2D, k, v);
+      this.shadowBuffer = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowBuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shadowMap, 0);
+      gl.drawBuffers([gl.NONE]);
     }
 
     mesh(shape) {
@@ -398,15 +416,11 @@ const Renderer = (() => {
       }
     }
 
-    draw(root, camera, { phantom, top, bottom, edge }) {
-      const gl = this.gl;
-      if (gl.isContextLost()) return;
-      const { width, height } = this.canvas;
-      const { solid, ghost, ink } = this.gather(root, phantom);
-
-      // The shadows, over as much of the entrance as is in view, the map
-      // kept to whole texels so they don't crawl as the view turns.
-      const { room } = this;
+    // The shadows, over as much of the room as is in view, the map kept to
+    // whole texels so they don't crawl as the view turns.
+    cast(solid, camera) {
+      const { gl, room } = this;
+      if (!this.shadowMap) this.mapShadows();
       const radius = Math.min(room.radius, 0.05 * 1.3 ** Math.ceil(Math.log((camera.distance * 0.42) / 0.05) / Math.log(1.3)));
       const whole = Math.min(1, Math.max(0, (camera.distance - room.whole) / 2));
       const middle = camera.target.map((v, i) => v + (room.middle[i] - v) * whole);
@@ -427,9 +441,20 @@ const Renderer = (() => {
       gl.uniformMatrix4fv(this.shade.u.uView, false, light);
       this.drawAll(this.shade, solid.filter((item) => !item.airy));
       gl.disable(gl.POLYGON_OFFSET_FILL);
+      return { light, texel };
+    }
+
+    draw(root, camera, { phantom, shadows = true, top, bottom, edge }) {
+      const gl = this.gl;
+      if (gl.isContextLost()) return;
+      const { width, height } = this.canvas;
+      const { solid, ghost, ink } = this.gather(root, phantom);
+      const main = this.main(shadows), sun = shadows && this.cast(solid, camera);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.depthMask(false);
       gl.useProgram(this.backdrop.p);
@@ -440,17 +465,19 @@ const Renderer = (() => {
       gl.depthMask(true);
 
       const view = this.view(camera, width, height);
-      const { u } = this.main;
-      gl.useProgram(this.main.p);
+      const { u } = main;
+      gl.useProgram(main.p);
       gl.uniformMatrix4fv(u.uView, false, view);
-      gl.uniformMatrix4fv(u.uLight, false, light);
       gl.uniform3fv(u.uEye, camera.eye);
       gl.uniform3fv(u.uSun, Sun);
-      gl.uniform1f(u.uTexel, texel);
       gl.uniform1f(u.uExposure, 0.72);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
-      gl.uniform1i(u.uShadow, 0);
+      if (shadows) {
+        gl.uniformMatrix4fv(u.uLight, false, sun.light);
+        gl.uniform1f(u.uTexel, sun.texel);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this.shadowMap);
+        gl.uniform1i(u.uShadow, 0);
+      }
       const wear = (m) => {
         gl.uniform3fv(u.uColor, m.color);
         gl.uniform1f(u.uMetal, m.metal || 0);
@@ -464,7 +491,7 @@ const Renderer = (() => {
         return Math.hypot(q[0] - camera.eye[0], q[1] - camera.eye[1], q[2] - camera.eye[2]) - this.mesh(shape).reach;
       };
       const near = (items) => items.map((item) => [away(item), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
-      this.drawAll(this.main, near(solid), wear);
+      this.drawAll(main, near(solid), wear);
 
       // In phantom, farthest first, then their edges and the lines.
       gl.enable(gl.BLEND);

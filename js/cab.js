@@ -5,8 +5,8 @@
 // and the car operating panel. Its size and finish are this simulation's own.
 //
 // It is drawn like a doll's house, open on whatever side it is looked at from,
-// so the doors can still be seen from inside the car. Its front and its top
-// can be shown see-through with the car door.
+// so the doors can still be seen from inside the car. Or it can be shown
+// see-through with the car door: its front, its top and all of its walls.
 class Cab {
   // Inside height, to the ceiling.
   static Height = Entrance.Height + 0.19;
@@ -18,7 +18,7 @@ class Cab {
 
   constructor(car, kind, front) {
     const { box, disc, discAt, tube, plate, roundRect, Shape } = Shapes;
-    const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Zinc, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
+    const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
     const H = Entrance.Half, Hd = Entrance.Height, Hi = Cab.Height, depth = 1.36;
     const [x0, x1] = Cab.span(kind), z0 = front, z1 = front + 0.035, z2 = z1 + depth;
     this.box = { x0, x1, z2, top: Hi };
@@ -57,15 +57,22 @@ class Cab {
     for (let k = 0; k < 6; ++k) this.front.put(DialInk, box(cx - 0.04, 0.73 + 0.012 * k, face - 0.0005, cx + 0.04, 0.735 + 0.012 * k, face + 0.0003, 0.0001));
 
     // The walls: a steel shell, raised panels with dark reveals between them,
-    // a base, and a handrail.
+    // a base, and a handrail. See-through, all but the handrail is one clear
+    // sheet instead: that much, drawn in outline, would hide the doors again.
+    this.solids = [];
+    this.sheets = [];
     const wall = (p, from, to, place, count) => {
-      const s = (m, ...shapes) => p.put(m, ...shapes.map(place)), long = to - from, each = long / count;
+      const solid = new Part(p), sheet = new Part(p), long = to - from, each = long / count;
+      this.solids.push(solid);
+      this.sheets.push(sheet);
+      sheet.put(CarStainless, place(box(from, 0, -0.03, to, Hi, 0.02, 0.001)));
+      const s = (m, ...shapes) => solid.put(m, ...shapes.map(place));
       s(GrayPaint, box(from, 0, -0.03, to, Hi, 0, 0.001));
       s(Insulator, box(from, 0.1, 0, to, Hi - 0.02, 0.002, 0.0003));
       s(Stainless, box(from, 0, 0, to, 0.1, 0.006, 0.0012), box(from, Hi - 0.02, 0, to, Hi, 0.006, 0.0012));
       for (let k = 0; k < count; ++k) s(Laminate, box(from + k * each + 0.009, 0.115, 0.002, from + (k + 1) * each - 0.009, 0.8, 0.02, 0.002), box(from + k * each + 0.009, 0.93, 0.002, from + (k + 1) * each - 0.009, Hi - 0.035, 0.02, 0.002));
-      s(Stainless, tube([[from + 0.09, 0.865, 0.068], [to - 0.09, 0.865, 0.068]], 0.019, 20));
-      for (let k = 0; k < 3; ++k) s(Zinc, disc(0.008, 0.002, 0.062, { segments: 16 }).move(from + 0.16 + ((long - 0.32) * k) / 2, 0.865));
+      p.put(CarStainless, place(tube([[from + 0.09, 0.865, 0.068], [to - 0.09, 0.865, 0.068]], 0.019, 20)));
+      for (let k = 0; k < 3; ++k) p.put(CarZinc, place(disc(0.008, 0.002, 0.062, { segments: 16 }).move(from + 0.16 + ((long - 0.32) * k) / 2, 0.865)));
     };
     // Each wall is built facing the car's inside along z, and turned to stand.
     const turned = (way, x) => (shape) => { const f = ([a, b, c]) => [way * c, b, -way * a]; return shape.map(f, f).move(x, 0, 0); };
@@ -92,13 +99,16 @@ class Cab {
     this.roof.put(CarZinc, new Shape().add(box(mx + 0.2, Hi + 0.034, mz + 0.2, mx + 0.5, Hi + 0.05, mz + 0.5, 0.002), plate(roundRect(-0.09, -0.06, 0.09, 0.06, 0.01), 0.05, 0.09).alongY().move(mx - 0.35, Hi - 0.01, mz + 0.35)));
   }
 
-  // Open toward the eye, and with its lights as the doors have them.
-  pose(eye, { cab = true }, control) {
+  // Open toward the eye, or see-through all round, and with its lights as the
+  // doors have them.
+  pose(eye, { cab = true, phantom = false }, control) {
     const { x0, x1, z2 } = this.box;
     this.floor.visible = this.front.visible = this.roof.visible = cab;
-    this.left.visible = cab && eye[0] > x0;
-    this.right.visible = cab && eye[0] < x1;
-    this.back.visible = cab && eye[2] < z2;
+    this.left.visible = cab && (phantom || eye[0] > x0);
+    this.right.visible = cab && (phantom || eye[0] < x1);
+    this.back.visible = cab && (phantom || eye[2] < z2);
+    for (const solid of this.solids) solid.visible = !phantom;
+    for (const sheet of this.sheets) sheet.visible = phantom;
     const show = (name, on, glow = 0.9) => { this.lamps[name].glow = on ? glow : 0; };
     show('ceiling', true, 1);
     show('floor', true, 1);

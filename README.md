@@ -16,11 +16,12 @@ Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: n
 | The whole entrance again | Double-click, or `0` |
 | From the car, straight on, the landing, edge-on, above | `1` to `5` |
 | Part labels | `A` |
-| See through the car door and the cab's front and ceiling | `V` |
+| See through the car door and the cab | `V` |
 | Cab | `U` |
 | Hoistway wall | `Z` |
+| Shadows, off for a slower graphics card | `S` |
 
-With see-through on, the car door, its brackets, the backs of its vanes and the cab's front and ceiling are drawn as outlines, since from the car they stand in front of everything worth seeing. The cab's walls are left out on whichever side it is looked at from.
+With see-through on, the car door, its brackets, the backs of its vanes and the whole cab but its floor and operating panel are drawn clear and in outline, since from the car they stand in front of everything worth seeing. With it off, the cab's walls are solid, and left out on whichever side it is looked at from.
 
 `D` cycles the doors, `Y` goes to the next kind of doors, `I` switches between the GAL LWZ-2 and the Otis 6940A, and `F1` lists the rest of the keys.
 

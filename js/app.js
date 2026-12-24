@@ -33,10 +33,13 @@
   const asked = new URLSearchParams(location.search);
 
   const doors = new Doors();
-  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true };
+  const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
+  // Drawn as sharply as the screen shows, until that proves too much.
+  let sharpen = () => {};
   const toggleShow = (name) => {
     show[name] = !show[name];
     if (name !== 'walls') kept.set(name, show[name]);
+    if (name === 'shadows') sharpen();
     refresh();
   };
   // Other equipment, or other doors, kept for the next visit.
@@ -163,7 +166,8 @@
     ['P', 'Operator power on or off'], ['Q, W', 'Faster opening, closing (Shift: slower)'], ['F', 'More closing torque (Shift: less)'],
     ['M', 'A heavier closer weight (Shift: lighter)'], ['X, G', 'Grit in the sill; a gummed-up beak (or latch) pivot'],
     ['I', 'Switch between the GAL LWZ-2 and the Otis 6940A'], ['Y', 'Next kind of doors: center opening, single slide, two-speed'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
-    ['A', 'Part labels on or off'], ['V', 'See through the car door and the cab’s front, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Hoistway wall shown or hidden'],
+    ['A', 'Part labels on or off'], ['V', 'See through the car door and the cab, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Hoistway wall shown or hidden'],
+    ['S', 'Shadows on or off: off is easier on the graphics card'],
     ['1 to 5', 'Look from the car, straight on, the landing, edge-on, above'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['0', 'The whole entrance again (or double-click)'], ['F1, ?', 'Show or hide these keys'],
   ];
@@ -310,7 +314,7 @@
     j: reachIn, i: () => fit(otis() ? 'gal' : 'otis'), y: () => hang(Entrance.all[(Entrance.all.indexOf(kind()) + 1) % Entrance.all.length].key), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
     q: nudgeSetting('highOpen', 5), w: nudgeSetting('highClose', 2), f: nudgeSetting('closeTorque', 0.1), m: nudgeSetting('closer', 0.25),
     arrowup: (e) => doors.moveCar(e.shiftKey ? 6 : 1), arrowdown: (e) => doors.moveCar(e.shiftKey ? -6 : -1), home: () => doors.levelCar(),
-    a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'),
+    a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), s: () => toggleShow('shadows'),
     1: () => side('car'), 2: () => side('front'), 3: () => side('landing'), 4: () => side('edge'), 5: () => side('above'),
     0: () => $('whole').onclick(), '+': () => zoomBy(1 / 1.5), '=': () => zoomBy(1 / 1.5), '-': () => zoomBy(1.5), '?': toggleHelp, f1: toggleHelp,
   };
@@ -367,6 +371,13 @@
         fitView();
       }
       slow = seen = 0;
+    };
+    // With no shadows to draw it may keep up after all.
+    sharpen = () => {
+      slow = seen = 0;
+      if (show.shadows || sharpness === 1) return;
+      sharpness = 1;
+      fitView();
     };
 
     const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -475,7 +486,7 @@
     if (!camera || !width) return;
     if (setScene()) camera.resize(camera.aspect, camera.covered, scene.frame);
     scene.pose(doors, { ...show, eye: camera.eye });
-    renderer.draw(scene.root, camera, { phantom: show.phantom, ...theme });
+    renderer.draw(scene.root, camera, { phantom: show.phantom, shadows: show.shadows, ...theme });
     const view = renderer.view(camera, canvas.width, canvas.height);
     const project = (p) => {
       const q = Matrix.apply(view, p);
@@ -500,7 +511,7 @@
   const hung = Entrance.all.find(({ key }) => key === (asked.get('doors') || kept.get('doors')));
   if (hung) doors.setEntrance(hung.key);
   if (camera) setScene();
-  for (const name of ['labels', 'phantom', 'walls', 'cab']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
+  for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (Doors.Obstructions.includes(asked.get('obstruction'))) doors.setObstruction(asked.get('obstruction'));
   if (asked.has('car')) { doors.mechanism.setCarTarget(Number(asked.get('car')) / Inches || 0); doors.advance(8); }
   if (asked.has('open')) { doors.open(); doors.advance(4); }
