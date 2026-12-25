@@ -34,6 +34,7 @@
 
   const doors = new Doors();
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
+  const frames = new Frames(tick);
   // Drawn as sharply as the screen shows, until that proves too much.
   let sharpen = () => {};
   const toggleShow = (name) => {
@@ -329,7 +330,6 @@
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
   let ratio = 1, width = 0, height = 0, sharpness = 1;
-  let keepUp = () => {};
   const zoomBy = (factor) => { camera?.zoom(factor, camera.goal.target); refresh(); };
   if (camera) {
     const fitView = () => {
@@ -346,22 +346,14 @@
     };
     new ResizeObserver(fitView).observe(canvas);
     // Where drawing can't keep up with the doors, it is drawn less sharply.
-    // (A page out of sight runs far slower still, which is no sign of that.)
-    let slow = 0, seen = 0;
-    keepUp = (seconds) => {
-      if (seconds > 0.1) return;
-      ++seen;
-      slow += seconds > 0.027;
-      if (seen < 45) return;
-      if (slow > 30 && ratio * sharpness > 0.75) {
-        sharpness *= 0.8;
-        fitView();
-      }
-      slow = seen = 0;
+    frames.behind = () => {
+      if (ratio * sharpness <= 0.75) return;
+      sharpness *= 0.8;
+      fitView();
     };
     // With no shadows to draw it may keep up after all.
     sharpen = () => {
-      slow = seen = 0;
+      frames.settle();
       if (show.shadows || sharpness === 1) return;
       sharpness = 1;
       fitView();
@@ -449,23 +441,12 @@
     swatch.remove();
   };
 
-  let due = 0, last = 0, moving = false;
-  function refresh() {
-    if (!due) {
-      last = performance.now();
-      due = requestAnimationFrame(tick);
-    }
-  }
-  function tick(now) {
-    due = 0;
-    const seconds = Math.max(0, (now - last) / 1000);
-    last = now;
+  function refresh() { frames.refresh(); }
+  function tick(seconds) {
     doors.frame(seconds);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
-    if (moving) keepUp(seconds);
-    moving = doors.running || easing;
-    if (moving) due = requestAnimationFrame(tick);
+    return doors.running || easing;
   }
 
   function paint() {

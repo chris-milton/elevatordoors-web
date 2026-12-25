@@ -4260,6 +4260,70 @@ function drawLabels(context, labels, project, { width, height, ratio, colors }) 
 <script>
 'use strict';
 
+// The page's drawings: one each time the screen is renewed for as long as
+// anything moves, and none when nothing does. It counts how many that comes to,
+// and says when they fall behind.
+class Frames {
+  // draw(seconds) makes one, so long after the last, and says whether there is
+  // more to come.
+  constructor(draw, ask = (step) => requestAnimationFrame(step), clock = () => performance.now()) {
+    Object.assign(this, { draw, ask, clock });
+    this.told = () => {};    // how many a second, twice a second, and 0 at rest
+    this.behind = () => {};  // most of the last second and a half's were late
+    this.asked = this.drawing = this.moving = false;
+    this.last = 0;
+    this.count = { n: 0, time: 0 };
+    this.spell = { n: 0, time: 0, late: 0 };
+  }
+
+  // Another is wanted. There is one however often it is asked for, and in the
+  // midst of drawing, too: with two under way each would go on asking for its
+  // next, and all of it would be drawn twice.
+  refresh() {
+    if (this.asked) return;
+    this.asked = true;
+    if (!this.drawing && !this.moving) this.last = this.clock();  // after a rest
+    this.ask((now) => this.step(now));
+  }
+
+  step(now) {
+    this.asked = false;
+    const seconds = Math.max(0, (now - this.last) / 1000), going = this.moving;
+    this.last = now;
+    this.moving = false;
+    this.drawing = true;
+    try { this.moving = !!this.draw(seconds); } finally { this.drawing = false; }
+    if (going) this.time(seconds);
+    if (this.moving) { this.refresh(); return; }
+    this.count = { n: 0, time: 0 };
+    this.told(0);
+  }
+
+  time(seconds) {
+    const { count, spell } = this;
+    ++count.n;
+    count.time += seconds;
+    if (count.time >= 0.5) {
+      this.told(count.n / count.time);
+      this.count = { n: 0, time: 0 };
+    }
+    // A page out of sight gets about one a second, which is no sign of a slow
+    // computer.
+    if (seconds > 0.5) return;
+    ++spell.n;
+    spell.time += seconds;
+    spell.late += seconds > 0.027;
+    if (spell.time < 1.5) return;
+    this.settle();
+    if (spell.late > (2 / 3) * spell.n) this.behind();
+  }
+  // Judge it afresh from here.
+  settle() { this.spell = { n: 0, time: 0, late: 0 }; }
+}
+</script>
+<script>
+'use strict';
+
 // The page: the entrance in three dimensions, the readings and settings
 // beside it, and the keys. The simulation works in SI; the page shows
 // Imperial units, as the trade does in North America.
@@ -4294,6 +4358,7 @@ function drawLabels(context, labels, project, { width, height, ratio, colors }) 
 
   const doors = new Doors();
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
+  const frames = new Frames(tick);
   // Drawn as sharply as the screen shows, until that proves too much.
   let sharpen = () => {};
   const toggleShow = (name) => {
@@ -4589,7 +4654,6 @@ function drawLabels(context, labels, project, { width, height, ratio, colors }) 
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
   let ratio = 1, width = 0, height = 0, sharpness = 1;
-  let keepUp = () => {};
   const zoomBy = (factor) => { camera?.zoom(factor, camera.goal.target); refresh(); };
   if (camera) {
     const fitView = () => {
@@ -4606,22 +4670,14 @@ function drawLabels(context, labels, project, { width, height, ratio, colors }) 
     };
     new ResizeObserver(fitView).observe(canvas);
     // Where drawing can't keep up with the doors, it is drawn less sharply.
-    // (A page out of sight runs far slower still, which is no sign of that.)
-    let slow = 0, seen = 0;
-    keepUp = (seconds) => {
-      if (seconds > 0.1) return;
-      ++seen;
-      slow += seconds > 0.027;
-      if (seen < 45) return;
-      if (slow > 30 && ratio * sharpness > 0.75) {
-        sharpness *= 0.8;
-        fitView();
-      }
-      slow = seen = 0;
+    frames.behind = () => {
+      if (ratio * sharpness <= 0.75) return;
+      sharpness *= 0.8;
+      fitView();
     };
     // With no shadows to draw it may keep up after all.
     sharpen = () => {
-      slow = seen = 0;
+      frames.settle();
       if (show.shadows || sharpness === 1) return;
       sharpness = 1;
       fitView();
@@ -4709,23 +4765,12 @@ function drawLabels(context, labels, project, { width, height, ratio, colors }) 
     swatch.remove();
   };
 
-  let due = 0, last = 0, moving = false;
-  function refresh() {
-    if (!due) {
-      last = performance.now();
-      due = requestAnimationFrame(tick);
-    }
-  }
-  function tick(now) {
-    due = 0;
-    const seconds = Math.max(0, (now - last) / 1000);
-    last = now;
+  function refresh() { frames.refresh(); }
+  function tick(seconds) {
     doors.frame(seconds);
     const easing = camera ? camera.ease(Math.min(seconds, 0.05)) : false;
     paint();
-    if (moving) keepUp(seconds);
-    moving = doors.running || easing;
-    if (moving) due = requestAnimationFrame(tick);
+    return doors.running || easing;
   }
 
   function paint() {

@@ -52,6 +52,7 @@
   ClutchTests(test, check);
   EntranceTests(test, check);
   ShapeTests(test, check);
+  FrameTests(test, check);
 
   const failed = results.filter((r) => !r.ok).length;
   document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;

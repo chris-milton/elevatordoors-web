@@ -77,7 +77,7 @@ It is no guide to adjusting a real door.
 | `js/operator.js` | The MOVFR |
 | `js/cab.js` | The cab |
 | `js/scene.js` | The entrance, part by part, and its pose |
-| `js/camera.js`, `labels.js`, `app.js` | The view, the labels, and the page |
+| `js/camera.js`, `labels.js`, `frames.js`, `app.js` | The view, the labels, when it is drawn, and the page |
 
 It uses no libraries. Nothing before `camera.js` in that list knows about the page, so another app can use the doors as they are: `new Doors()` runs them, and `new Scene(Entrance.two)` draws them.
 
