@@ -47,28 +47,35 @@ const Control = (() => {
       openAccel: 30, openDecel: 12, closeAccel: 20, closeDecel: 12, closeTorque: 1.3,
     };
 
-    // The settings the operator starts with on these doors.
+    // The settings the operator starts with on these doors, with what couples
+    // them.
     static defaults(mechanism) {
-      return { ...Control.Speeds, ...mechanism.entrance.control, lightCurtain: true };
+      const { entrance, clutch } = mechanism, coupled = clutch.constructor.Speeds;
+      return { ...Control.Speeds, ...entrance.control, ...(coupled && coupled[entrance.key]), lightCurtain: true };
     }
 
     constructor(mechanism) {
-      this.settings = Control.defaults(mechanism);
+      this.settings = this.constructor.defaults(mechanism);
       this.fit(mechanism);
     }
 
     // Set up for the doors fitted. Settings that were changed
     // from where the last one started are kept.
     fit(mechanism) {
-      const defaults = Control.defaults(mechanism);
+      const defaults = this.constructor.defaults(mechanism);
       for (const [name, was] of Object.entries(this.settings))
         if (!this.started || was === this.started[name]) this.settings[name] = defaults[name];
       this.started = defaults;
-      this.cams = Control.camsFor(mechanism);
+      this.cams = this.constructor.camsFor(mechanism);
       this.reset();
     }
 
     configure(settings) { this.settings = { ...settings }; }
+
+    // The share of the travel it closes the last of without watching for a
+    // stall, and the speed, in Hz, too slow to tell one at.
+    get nearShut() { return 0.06; }
+    get creep() { return 2.5; }
 
     // Doors held shut, a close called for.
     reset() {
@@ -107,7 +114,7 @@ const Control = (() => {
     // Whether the cams have stood still too long with the motor driven.
     stalled(dt, opening, limit) {
       const progress = opening ? this.fraction - this.stallMark : this.stallMark - this.fraction;
-      if (progress >= StallProgress || Math.abs(this.frequency) <= 2.5) {
+      if (progress >= StallProgress || Math.abs(this.frequency) <= this.creep) {
         this.stallMark = this.fraction;
         this.stall = 0;
         return false;
@@ -185,7 +192,7 @@ const Control = (() => {
             ++this.reversals;
             this.enter('opening');
             this.reopening = true;
-          } else if (this.fraction > 0.06 && this.stalled(dt, false, StallTime)) {
+          } else if (this.fraction > this.nearShut && this.stalled(dt, false, StallTime)) {
             ++this.reversals;
             ++this.stalls;
             this.enter('opening');
@@ -197,7 +204,14 @@ const Control = (() => {
           break;
       }
 
-      // The speed for the zone the cams show.
+      this.target = this.speedFor();
+      this.frequency = this.ramped(dt);
+      return { frequency: this.frequency, torqueLimit: this.torqueLimit(), on: true };
+    }
+
+    // The speed for the zone the cams show.
+    speedFor() {
+      const s = this.settings;
       let target = 0;
       switch (this.state) {
         case 'closed':
@@ -224,19 +238,20 @@ const Control = (() => {
           break;
         }
       }
-      this.target = target;
+      return target;
+    }
 
-      // The drive ramps toward it: at the accelerating or decelerating rate
-      // of the way it is turning, or quickly round, reversing.
+    // The drive ramps toward it: at the accelerating or decelerating rate of
+    // the way it is turning, or quickly round, reversing.
+    ramped(dt) {
+      const s = this.settings, { target } = this;
       const way = this.frequency !== 0 ? Math.sign(this.frequency) : target >= 0 ? 1 : -1;
       const rate = target * way < 0 ? ReverseRate
                  : this.state === 'open' || this.state === 'closed' ? BrakeRate
                  : Math.abs(target) > Math.abs(this.frequency) ? (way > 0 ? s.openAccel : s.closeAccel)
                  : way > 0 ? s.openDecel : s.closeDecel;
       const change = target - this.frequency, most = rate * dt;
-      this.frequency += change < -most ? -most : change > most ? most : change;
-
-      return { frequency: this.frequency, torqueLimit: this.torqueLimit(), on: true };
+      return this.frequency + (change < -most ? -most : change > most ? most : change);
     }
   }
 

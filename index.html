@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Elevator Doors 3D</title>
-<meta name="claude:search" content="A 3D physics simulation of an elevator entrance and cab, with center-opening, single-slide or two-speed telescoping doors. Open, close and cycle the doors, turn the view, and scroll in on the interlock. Shows the GAL MOVFR door operator, crank, drive arms, vanes, rollers and hoistway door lock working, with readings and adjustments beside them. An elevator door simulator.">
+<meta name="claude:search" content="A 3D physics simulation of an elevator entrance and cab, with center-opening, single-slide or two-speed telescoping doors. Open, close and cycle the doors, turn the view, and scroll in on the interlock. Switch between a GAL clutch and interlock and a Westinghouse E5A interlock with drive blocks and a fixed vane. Shows the GAL MOVFR door operator, crank and drive arms, or the belt-driven GAL MONXT linear operator with its NXT clutch and car door interlock, vanes, rollers and hoistway door lock working, with readings and adjustments beside them. An elevator door simulator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="A 3D physics simulation of an elevator entrance: center-opening, single-slide and two-speed doors, with the door operator, clutch and interlock working.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d2733'/%3E%3Cpath d='M6 6h8v20H6zM18 6h8v20h-8z' fill='%23b9c2cc'/%3E%3Cpath d='M15 6h2v20h-2z' fill='%23f0c46a'/%3E%3C/svg%3E">
@@ -54,11 +54,20 @@
     <option value="two">Two-speed</option>
   </select>
 
-  <h2>The clutch and interlock</h2>
-  <dl id="interlock-readings"></dl>
-
-  <h2>The operator</h2>
+  <h2 id="operator-heading">The operator</h2>
+  <select id="operator" aria-labelledby="operator-heading">
+    <option value="movfr">GAL MOVFR, with a crank and arms</option>
+    <option value="monxt">GAL MONXT, with a belt</option>
+  </select>
   <dl id="operator-readings"></dl>
+
+  <h2 id="interlock-heading">The clutch and interlock</h2>
+  <select id="interlock" aria-labelledby="interlock-heading">
+    <option value="gal">GAL LWZ-2 clutch and interlock</option>
+    <option value="e5a">Westinghouse E5A, with a fixed vane</option>
+    <option value="nxt" disabled>GAL NXT, the MONXT’s own</option>
+  </select>
+  <dl id="interlock-readings"></dl>
 
   <h2>The doors</h2>
   <dl id="doors-readings"></dl>
@@ -99,7 +108,7 @@
 
   <h2>Faults</h2>
   <div id="faults-switches"></div>
-  <p class="note">A 42 in. entrance, 7 ft high. The GAL clutch’s and operator’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+  <p class="note">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -109,14 +118,18 @@
 
 <script src="js/entrance.js"></script>
 <script src="js/clutch.js"></script>
+<script src="js/blocks.js"></script>
+<script src="js/nxt.js"></script>
 <script src="js/mechanism.js"></script>
 <script src="js/control.js"></script>
+<script src="js/beltcontrol.js"></script>
 <script src="js/simulation.js"></script>
 <script src="js/doors.js"></script>
 <script src="js/shapes.js"></script>
 <script src="js/renderer.js"></script>
 <script src="js/look.js"></script>
 <script src="js/operator.js"></script>
+<script src="js/monxt.js"></script>
 <script src="js/cab.js"></script>
 <script src="js/scene.js"></script>
 <script src="js/camera.js"></script>

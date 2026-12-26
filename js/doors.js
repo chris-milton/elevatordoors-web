@@ -14,9 +14,13 @@ const Doors = (() => {
     carWeight: ['mechanism', 0.5, 2], hatchWeight: ['mechanism', 0.5, 2], closer: ['mechanism', 0, 2.5],
     friction: ['mechanism', 0.3, 4],
     clutchCam: ['mechanism', -4, 4], lockingCam: ['mechanism', -0.0064, 0.0064],
+    vaneSet: ['mechanism', -0.005, 0.005], blockStop: ['mechanism', -0.0006, 0.0055],
     highOpen: ['control', 15, 70], highClose: ['control', 8, 50], nudging: ['control', 3, 20],
     closeTorque: ['control', 0.3, Mechanism.RatedTorque],
+    rollerStop: ['mechanism', -0.0025, 0.0065],
   };
+  // The MONXT's motor turns more slowly, and pulls harder.
+  const BeltLimits = { highOpen: ['control', 10, 45], highClose: ['control', 6, 30], nudging: ['control', 3, 12], closeTorque: ['control', 1, Nxt.RatedTorque] };
 
   return class Doors {
     static Limits = Limits;
@@ -45,9 +49,11 @@ const Doors = (() => {
       this.onchange();
     }
 
+    // An adjustment's limits, with the operator that is on.
+    limits(name) { return (this.mechanism.belt && BeltLimits[name]) || Limits[name]; }
     get(name) { return this[Limits[name][0]].settings[name]; }
     set(name, value) {
-      const [part, lo, hi] = Limits[name];
+      const [part, lo, hi] = this.limits(name);
       this[part].configure({ ...this[part].settings, [name]: clamp(value, lo, hi) });
       this.wake();
     }
@@ -80,12 +86,18 @@ const Doors = (() => {
       this.wake();
     }
 
-    // Hanging other doors leaves them shut and locked, at rest, and what was
-    // adjusted as it was.
-    setEntrance(key) {
-      if (key === this.mechanism.entrance.key) return;
+    // Hanging other doors, or fitting another interlock or operator, leaves them
+    // shut and locked, at rest, and what was adjusted as it was. The MONXT
+    // locks them its own way, and the interlock is then the MOVFR's, for when
+    // that is back.
+    setEntrance(key) { this.fit(key); }
+    setInterlock(key) { this.fit(undefined, key); }
+    setOperator(key) { this.fit(undefined, undefined, key); }
+    fit(entrance = this.mechanism.entrance.key, interlock = this.mechanism.coupled, operator = this.mechanism.operator) {
+      const m = this.mechanism;
+      if (entrance === m.entrance.key && interlock === m.coupled && operator === m.operator) return;
       const power = this.sim.power;
-      this.sim.fit(key);
+      this.sim.fit(entrance, interlock, operator);
       this.sim.power = power;
       this.cycling = false;
       this.wake();
@@ -137,10 +149,11 @@ const Doors = (() => {
       this.onchange();
     }
 
-    // Everything back as it was at the start. The doors fitted stay.
+    // Everything back as it was at the start. The doors, interlock and operator
+    // fitted stay.
     reset() {
       this.mechanism.configure(Mechanism.defaults());
-      this.control.configure(Control.defaults(this.mechanism));
+      this.control.configure(this.control.constructor.defaults(this.mechanism));
       this.sim.reset();
       this.cycling = false;
       this.wake();

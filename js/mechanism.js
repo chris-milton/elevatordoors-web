@@ -7,7 +7,8 @@
 //
 // It grew from the Windows app's src/mechanism.cpp, and has its panels, motor,
 // hook and closer. The GAL MOVFR operator with its drive arms, clutch.js's
-// LWZ-2 clutch and the side-opening doors are this version's own.
+// LWZ-2 clutch, blocks.js's drive blocks, nxt.js's MONXT and the side-opening
+// doors are this version's own.
 const Mechanism = (() => {
   const Gravity = 9.81;
 
@@ -98,6 +99,9 @@ const Mechanism = (() => {
     static RatedTorque = 3.12;
     static RatedCurrent = 2.2;
 
+    // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt.
+    static Operators = ['movfr', 'monxt'];
+
     // The clutch and interlock.
     static RollerRadius = 0.0159;
     static FrontGap = 0.0048;
@@ -114,10 +118,55 @@ const Mechanism = (() => {
     static HandRoom = 0.045;
     static ContactReach = 0.0064;
 
+    // What couples the doors and locks the hoistway door: GAL's clutch on the
+    // car door, to rollers and an interlock on the other; or the Westinghouse
+    // E5A's drive blocks, worked by a fixed vane. The MONXT comes with its own,
+    // 'nxt', and takes no other.
+    static Interlocks = ['gal', 'e5a'];
+    // The hook, for either: how far what lifts it goes, and how far it lifts
+    // for that; how deep it hangs in its keeper, its play there, and how deep
+    // the contact makes; how wide the keeper and the hook's foot are, and the
+    // ramp that lifts it over. Then its weight and spring, as felt where it is
+    // lifted; and how stiffly the keeper stands.
+    static Latch = {
+      stroke: Mechanism.LockStroke, lift: Mechanism.HookLift, depth: Mechanism.HookDepth, play: Mechanism.HookPlay, contact: Mechanism.ContactDepth,
+      top: Mechanism.KeeperTop, ramp: Mechanism.HookRamp,
+      mass: LockMass, weight: LockWeight, rate: LockRate, damping: LockDamping, stopDamping: VaneDamping, sticky: StickyFriction,
+      wall: WallStiffness, wallDamping: WallDamping,
+    };
+
     // The clutch cam is set in degrees down from its mark, and the locking cam
-    // in meters outward along the track.
+    // in meters outward along the track. The E5A's vane is set in meters outward
+    // along the car door, and its opening block's stop bolt in meters out; so is
+    // the stop of the MONXT's release roller.
     static defaults() {
-      return { carWeight: 1, hatchWeight: 1, closer: 1, friction: 1, clutchCam: 0, lockingCam: 0, debris: false, stickyLock: false };
+      return { carWeight: 1, hatchWeight: 1, closer: 1, friction: 1, clutchCam: 0, lockingCam: 0, vaneSet: 0, blockStop: 0, rollerStop: 0, debris: false, stickyLock: false };
+    }
+
+    // A hook on its keeper, the door so far open and the hook so far lifted.
+    // Within the hook's play it may drop home. Beyond it the keeper's top holds
+    // the hook up, or, if the hook is down, the keeper's face catches it and
+    // holds the door. Further out, the nose's ramp lifts the hook as the door
+    // comes shut on the keeper.
+    static hook(latch, xi, xiV, y, yV) {
+      const rampStart = latch.play + latch.top;
+      const rampEnd = rampStart + latch.ramp;
+      let lift = 0, along = 0;
+      if (xi > latch.play && xi < rampEnd) {
+        if (xi <= rampStart) {
+          const down = latch.depth - y, out = xi - latch.play;
+          if (down > 0) {
+            if (out < down) along = -stop(out, xiV, latch.wall, latch.wallDamping);
+            else lift = stop(down, -yV, HookStiffness, HookDamping);
+          }
+        } else {
+          const slope = latch.depth / latch.ramp;
+          const under = (latch.depth * (rampEnd - xi)) / latch.ramp - y;
+          lift = stop(under, -slope * xiV - yV, HookStiffness, HookDamping);
+          along = lift * slope;
+        }
+      }
+      return { lift, along };
     }
 
     constructor() {
@@ -126,23 +175,32 @@ const Mechanism = (() => {
       this.fit('center');
     }
 
-    // Hangs the doors, which leaves them shut and locked, and the settings as
-    // they were.
-    fit(entrance) {
+    // Hangs the doors with one operator and interlock or another, which leaves
+    // them shut and locked, and the settings as they were.
+    fit(entrance, interlock = this.coupled || 'gal', operator = this.operator || 'movfr') {
       this.entrance = Entrance[entrance];
+      this.operator = operator;
+      // The MOVFR's interlock is remembered while the MONXT is on.
+      this.coupled = interlock;
+      this.interlock = operator === 'monxt' ? 'nxt' : interlock;
       // How far each panel goes, the car door's and the hoistway door's.
       const { travel, bumper, ratio } = this.entrance;
       this.carTravel = [travel, travel / ratio];
       this.hatchTravel = [bumper, bumper / ratio];
       // The MOVFR's drive arms: the one with the clutch, and on a center
       // opening another for the left panel.
-      this.arms = this.entrance.arms.map((kind) => new DriveArm(kind));
+      this.arms = operator === 'monxt' ? [] : this.entrance.arms.map((kind) => new DriveArm(kind));
       const [arm] = this.arms;
-      this.clutch = new Clutch(arm);
-      // Where the crank stands shut and open.
-      this.phiShut = arm.crankShut;
-      this.psiOpen = arm.turned(travel);
-      this.psiStop = arm.turned(travel + OpenStopPreload);
+      this.clutch = operator === 'monxt' ? new Nxt(this.entrance) : interlock === 'e5a' ? new DriveBlocks() : new Clutch(arm);
+      this.latch = this.clutch.constructor.Latch || Mechanism.Latch;
+      this.belt = operator === 'monxt' ? this.clutch : null;
+      // Spread, the MONXT's clutch has the car door just where the hoistway door
+      // is, and both stop together.
+      if (this.belt) this.carTravel = [...this.hatchTravel];
+      // Where the MOVFR's crank stands shut and open.
+      this.phiShut = arm ? arm.crankShut : 0;
+      this.psiOpen = arm ? arm.turned(travel) : 1;
+      this.psiStop = arm ? arm.turned(travel + OpenStopPreload) : 1;
       this.configure(this.settings);
       this.reset();
     }
@@ -150,6 +208,8 @@ const Mechanism = (() => {
     // How much of the crank's travel has the car door so far open, for the
     // MOVFR's cams.
     crankShare(open) { return this.arms[0].turned(open) / this.psiOpen; }
+    // How much of its travel the operator has gone, for its cams or encoder.
+    get operatorShare() { return this.belt ? this.belt.share : this.crankFraction; }
 
     configure(settings) {
       this.settings = { ...settings };
@@ -157,6 +217,8 @@ const Mechanism = (() => {
       this.hatchMass = this.entrance.hatchPanel * Math.max(0.2, settings.hatchWeight);
       this.closerMass = CloserMass * Math.max(0, settings.closer);
       this.clutch.setTiming(settings);
+      // How far the lock release roller, or what does its work, goes to its stop.
+      this.lockStroke = this.latch.stroke + (this.belt ? settings.rollerStop : 0);
     }
 
     // Doors shut and locked, all at rest, the car level.
@@ -181,7 +243,7 @@ const Mechanism = (() => {
     }
 
     setCarTarget(z) { this.zTarget = clamp(z, -0.3, 0.3); }
-    get inZone() { return Math.abs(this.z) <= Clutch.Zone + 1e-9; }
+    get inZone() { return Math.abs(this.z) <= this.clutch.constructor.Zone + 1e-9; }
     // Whether the zone lock has the car door.
     get restricted() { return this.clutch.locked; }
 
@@ -198,26 +260,26 @@ const Mechanism = (() => {
 
     // Reaching in from the landing to work the zone lock by hand: the
     // hoistway door has to stand a foot open, and clear of the sensing vane by
-    // the breadth of a hand.
-    get vaneInReach() { return this.hatch[0] - this.car[0] - this.arms[0].hubAt - Clutch.SensingFace - this.clutch.sensingOut > Mechanism.HandRoom; }
+    // the breadth of a hand. Only GAL's clutch has one.
+    get vaneInReach() { return this.interlock === 'gal' && this.hatch[0] - this.car[0] - this.arms[0].hubAt - Clutch.SensingFace - this.clutch.sensingOut > Mechanism.HandRoom; }
     get canReachIn() { return this.hatch[0] > Mechanism.ArmAt - 0.004 && this.vaneInReach; }
     get handOnVane() { return this.arm === 1; }
 
     get crankAngle() { return this.phiShut + this.psi; }
     get crankFraction() { return this.psi / this.psiOpen; }
-    get motorSpeed() { return Mechanism.Reduction * this.psiV; }
+    get motorSpeed() { return this.belt ? this.belt.motorSpeed : Mechanism.Reduction * this.psiV; }
 
-    get hookLift() { return Mechanism.HookLift * this.u; }
+    get hookLift() { return this.latch.lift * this.u; }
     // Pressed against the keeper's face, prying, the hook is still home.
     get hookEngagement() {
-      if (this.hatch[0] > Mechanism.HookPlay + 0.001) return 0;
-      return Math.max(0, Mechanism.HookDepth - this.hookLift);
+      if (this.hatch[0] > this.latch.play + 0.001) return 0;
+      return Math.max(0, this.latch.depth - this.hookLift);
     }
-    get doorLock() { return this.hookEngagement >= Mechanism.ContactDepth; }
+    get doorLock() { return this.hookEngagement >= this.latch.contact; }
     // The panel without the interlock has a contact of its own; a single
     // slide has no such panel.
-    get hatchContact() { return this.hatch[1] <= Mechanism.ContactReach; }
-    get gateSwitch() { return this.car[0] <= Mechanism.ContactReach && this.car[1] <= Mechanism.ContactReach; }
+    get hatchContact() { return this.hatch[1] <= (this.belt ? this.latch.play + 0.001 : Mechanism.ContactReach); }
+    get gateSwitch() { return this.belt ? this.belt.contact(this.car) : this.car[0] <= Mechanism.ContactReach && this.car[1] <= Mechanism.ContactReach; }
 
     // As the leading panels' speed makes it.
     get movingMass() { return this.entrance.share * this.carMass + this.entrance.share * this.hatchMass + this.closerMass; }
@@ -237,9 +299,60 @@ const Mechanism = (() => {
       return this.z === this.zTarget;
     }
 
+    // The MOVFR's motor, on whatever the drive gives it, turns the crank; and
+    // the crank pushes the car door's leading panel through the drive arm and
+    // the clutch link, and on center-opening doors the other through an arm of
+    // its own. Leaves those pushes, and returns what is left to turn the crank.
+    turnCrank(drive, fc) {
+      const M = Mechanism, { car, carV, arms } = this;
+      const motorSpeed = M.Reduction * this.psiV;
+      let torque = 0;
+      if (drive.on) {
+        const sync = (4 * Math.PI * clamp(drive.frequency, -90, 90)) / M.MotorPoles;
+        torque = clamp(motorTorqueFor(sync - motorSpeed), -drive.torqueLimit, drive.torqueLimit);
+        const load = torque / M.RatedTorque;
+        this.motorCurrent = M.RatedCurrent * Math.sqrt(MagnetizingShare * MagnetizingShare
+                                                       + (1 - MagnetizingShare * MagnetizingShare) * load * load);
+      } else {
+        this.motorCurrent = 0;
+      }
+      this.motorTorque = torque;
+
+      for (const arm of arms) arm.turn(this.psi);
+      const [first, second] = arms;
+      const rate = first.doorRate;
+      const fLink = LinkStiffness * (first.door - car[0]) + LinkDamping * (rate * this.psiV - carV[0]);
+      this.linkForce = fLink;
+      fc[0] += fLink;
+      let crankTorque = M.Reduction * torque - fLink * rate - CrankViscous * this.psiV;
+      crankTorque += stop(-this.psi, -this.psiV, CrankStopStiffness, CrankStopDamping);
+      crankTorque -= stop(this.psi - this.psiStop, this.psiV, CrankStopStiffness, CrankStopDamping);
+      if (second) {
+        const push = LinkStiffness * (second.door - car[1]) + LinkDamping * (second.doorRate * this.psiV - carV[1]);
+        fc[1] += push;
+        crankTorque -= push * second.doorRate;
+      }
+      return crankTorque;
+    }
+
+    // The MONXT's belt and clutch, run on. Leaves their pushes on the doors, and
+    // returns the one on the release roller.
+    runBelt(dt, drive, fc, fh) {
+      const { belt } = this;
+      belt.step(dt, drive, this.car, this.carV, this.hatch, this.hatchV, this.u, this.uV, this.inZone);
+      this.motorTorque = belt.torque;
+      this.motorCurrent = belt.current;
+      this.linkForce = belt.onCar[0];
+      for (let i = 0; i < 2; ++i) {
+        fc[i] += belt.onCar[i];
+        fh[i] += belt.onHatch[i];
+      }
+      return belt.onLock;
+    }
+
     step(dt, drive) {
       const M = Mechanism;
-      const { car, carV, hatch, hatchV, clutch, arms, carTravel, hatchTravel } = this;
+      const { car, carV, hatch, hatchV, clutch, latch, belt, carTravel, hatchTravel } = this;
       const { side, panels, ratio } = this.entrance;
       this.time += dt;
 
@@ -260,44 +373,19 @@ const Mechanism = (() => {
         this.obstructionIn = clear;
       }
 
-      // The motor, on whatever the drive gives it.
-      const motorSpeed = M.Reduction * this.psiV;
-      let torque = 0;
-      if (drive.on) {
-        const sync = (4 * Math.PI * clamp(drive.frequency, -90, 90)) / M.MotorPoles;
-        torque = clamp(motorTorqueFor(sync - motorSpeed), -drive.torqueLimit, drive.torqueLimit);
-        const load = torque / M.RatedTorque;
-        this.motorCurrent = M.RatedCurrent * Math.sqrt(MagnetizingShare * MagnetizingShare
-                                                       + (1 - MagnetizingShare * MagnetizingShare) * load * load);
-      } else {
-        this.motorCurrent = 0;
-      }
-      this.motorTorque = torque;
-
       const fc = [0, 0], fh = [0, 0];
-      let fu = 0;
+      let fu = 0, crankTorque = 0;
 
-      // The crank pushes the car door's leading panel through the drive arm
-      // and the clutch link.
-      for (const arm of arms) arm.turn(this.psi);
-      const [first, second] = arms;
-      const rate = first.doorRate;
-      const fLink = LinkStiffness * (first.door - car[0]) + LinkDamping * (rate * this.psiV - carV[0]);
-      this.linkForce = fLink;
-      fc[0] += fLink;
-      let crankTorque = M.Reduction * torque - fLink * rate - CrankViscous * this.psiV;
-      crankTorque += stop(-this.psi, -this.psiV, CrankStopStiffness, CrankStopDamping);
-      crankTorque -= stop(this.psi - this.psiStop, this.psiV, CrankStopStiffness, CrankStopDamping);
+      // The operator works the car door: the MOVFR through its crank and arms,
+      // the MONXT through its belt and clutch, which has the rollers too.
+      if (belt) fu += this.runBelt(dt, drive, fc, fh);
+      else crankTorque = this.turnCrank(drive, fc);
 
-      // The car door's other panel has an arm of its own, or a relating cable
-      // ties it to the leading one, as one ties the hoistway door's: evenly
-      // on center-opening doors, and at half the speed, and so with twice the
+      // On two-speed doors a relating cable ties the car door's other panel to
+      // the leading one, as one ties the hoistway door's: evenly on
+      // center-opening doors, and at half the speed, and so with twice the
       // pull, on two-speed ones.
-      if (second) {
-        const push = LinkStiffness * (second.door - car[1]) + LinkDamping * (second.doorRate * this.psiV - carV[1]);
-        fc[1] += push;
-        crankTorque -= push * second.doorRate;
-      } else if (panels > 1) {
+      if (side && panels > 1) {
         const carCable = RelatingStiffness * (car[0] - ratio * car[1]) + RelatingDamping * (carV[0] - ratio * carV[1]);
         fc[0] -= carCable;
         fc[1] += ratio * carCable;
@@ -321,57 +409,36 @@ const Mechanism = (() => {
       fh[0] -= this.closerMass * Gravity;
 
       // The clutch has the pickup rollers and the car door between its vanes,
-      // and the crank turns its cam. The arm keeps the hoistway door from
-      // closing on it. The hand comes off the sensing vane where the car door
-      // carries that out of reach, and out altogether once the clutch has the
-      // hoistway door.
+      // and the crank turns its cam; or the fixed vane is between the drive
+      // blocks. An arm in from the landing keeps the hoistway door from closing
+      // on it. Its hand comes off the sensing vane where the car door carries
+      // that out of reach, and out altogether once the clutch has the hoistway
+      // door.
       if (this.reaching && clutch.frontForce > 0 && car[0] > M.ArmAt) this.reaching = false;
       this.arm = clamp(this.arm + (this.reaching && this.vaneInReach ? ArmRate : -ArmRate) * dt, 0, 1);
       if (this.reaching) fh[0] += stop(M.ArmAt - hatch[0], -hatchV[0], HandStiffness, HandDamping);
-      clutch.step(dt, car[0], carV[0], hatch[0], hatchV[0], this.u, this.uV, this.inZone, this.handOnVane);
+      if (!belt) {
+        clutch.step(dt, car[0], carV[0], hatch[0], hatchV[0], this.u, this.uV, this.inZone, this.handOnVane);
+        fc[0] += clutch.onCar;
+        fh[0] += clutch.onHatch;
+        fu += clutch.onLock;
+        crankTorque += clutch.onCrank;
+      }
       this.frontForce = clutch.frontForce;
       this.rearForce = clutch.rearForce;
-      fc[0] += clutch.onCar;
-      fh[0] += clutch.onHatch;
-      fu += clutch.onLock;
-      crankTorque += clutch.onCrank;
 
       // The lock arm: its weight and spring bear the hook home, and it
       // bottoms at the end of the roller's stroke.
-      fu -= LockWeight + LockRate * Math.max(0, this.u) + LockDamping * this.uV;
-      fu += stop(-this.u, -this.uV, VaneStiffness, VaneDamping);
-      fu -= stop(this.u - M.LockStroke, this.uV, VaneStiffness, VaneDamping);
+      fu -= latch.weight + latch.rate * Math.max(0, this.u) + latch.damping * this.uV;
+      fu += stop(-this.u, -this.uV, VaneStiffness, latch.stopDamping);
+      fu -= stop(this.u - this.lockStroke, this.uV, latch.stopStiffness || VaneStiffness, latch.stopDamping);
       if (this.key) fu += KeyForce;
 
-      // The hook on its keeper. Within the hook's play it may drop home.
-      // Beyond it the keeper's top holds the hook up, or, if the hook is
-      // down, the keeper's face catches it and holds the door. Further out,
-      // the nose's ramp lifts the hook as the door comes shut on the keeper.
-      this.keeperForce = 0;
-      {
-        const xi = hatch[0], xiV = hatchV[0];
-        const y = M.HookLift * this.u, yV = M.HookLift * this.uV;
-        const rampStart = M.HookPlay + M.KeeperTop;
-        const rampEnd = rampStart + M.HookRamp;
-        let lift = 0, along = 0;
-        if (xi > M.HookPlay && xi < rampEnd) {
-          if (xi <= rampStart) {
-            const down = M.HookDepth - y, out = xi - M.HookPlay;
-            if (down > 0) {
-              if (out < down) along = -stop(out, xiV, WallStiffness, WallDamping);
-              else lift = stop(down, -yV, HookStiffness, HookDamping);
-            }
-          } else {
-            const slope = M.HookDepth / M.HookRamp;
-            const under = (M.HookDepth * (rampEnd - xi)) / M.HookRamp - y;
-            lift = stop(under, -slope * xiV - yV, HookStiffness, HookDamping);
-            along = lift * slope;
-          }
-        }
-        fh[0] += along;
-        fu += M.HookLift * lift;
-        this.keeperForce = Math.max(Math.abs(along), lift);
-      }
+      // The hook on its keeper.
+      const hold = M.hook(latch, hatch[0], hatchV[0], latch.lift * this.u, latch.lift * this.uV);
+      fh[0] += hold.along;
+      fu += latch.lift * hold.lift;
+      this.keeperForce = Math.max(Math.abs(hold.along), hold.lift);
 
       // Grit in the sill holds the hoistway door short of shut.
       if (this.settings.debris)
@@ -418,8 +485,8 @@ const Mechanism = (() => {
         hatchV[i] += ((fh[i] - PanelViscous * hatchV[i]) / hatchMass) * dt;
         hatchV[i] = rub(hatchV[i], (HatchDrag * friction * Gravity * this.hatchMass) / hatchMass);
       }
-      this.uV += (fu / LockMass) * dt;
-      if (this.settings.stickyLock) this.uV = rub(this.uV, StickyFriction / LockMass);
+      this.uV += (fu / latch.mass) * dt;
+      if (this.settings.stickyLock) this.uV = rub(this.uV, latch.sticky / latch.mass);
 
       this.psi += this.psiV * dt;
       for (let i = 0; i < 2; ++i) {

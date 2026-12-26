@@ -28,11 +28,16 @@ const Look = (() => {
     Nylon: { color: [0.72, 0.68, 0.56], rough: 0.4 },
     Brass: { color: [0.72, 0.5, 0.17], metal: 1, rough: 0.28 },
     Olive: { color: [0.42, 0.31, 0.12], metal: 1, rough: 0.36 },  // the beak's dichromate
+    Gold: { color: [0.62, 0.5, 0.25], metal: 1, rough: 0.38 },  // a lighter one, on the E5A's base
+    BeakFiber: { color: [0.16, 0.14, 0.075], rough: 0.5 },
+    Bronze: { color: [0.52, 0.31, 0.09], metal: 1, rough: 0.34 },  // the NXT clutch's levers and keepers
+    RollerRed: { color: [0.42, 0.018, 0.018], rough: 0.35 },
     Copper: { color: [0.85, 0.42, 0.26], metal: 1, rough: 0.25 },
     Casting: { color: [0.028, 0.029, 0.031], rough: 0.5, metal: 0.25 },
     BlackSteel: { color: [0.02, 0.021, 0.023], rough: 0.36 },
     Insulator: { color: [0.012, 0.012, 0.012], rough: 0.32 },
     // The clutch's base, which stands between the car and the rollers.
+    CarNylon: { color: [0.72, 0.68, 0.56], rough: 0.4, phantom: true },
     CarPlate: { color: [0.66, 0.67, 0.68], metal: 1, rough: 0.34, phantom: true },
     Tag: { color: [0.9, 0.62, 0.03], rough: 0.5 },
     StopRed: { color: [0.5, 0.05, 0.035], rough: 0.4 },
@@ -45,6 +50,10 @@ const Look = (() => {
     BoardBlue: { color: [0.015, 0.075, 0.3], rough: 0.4 },
     PlugGreen: { color: [0.02, 0.32, 0.11], rough: 0.45 },
     KeyBlue: { color: [0.03, 0.13, 0.5], rough: 0.5 },
+    // The MONXT's controls.
+    DrivePanel: { color: [0.075, 0.08, 0.088], rough: 0.5 },
+    Screen: { color: [0.36, 0.44, 0.27], rough: 0.4 },
+    Orange: { color: [0.72, 0.2, 0.02], rough: 0.45 },
     // Building and car.
     Block: { color: [0.19, 0.185, 0.175], rough: 0.92, pattern: 3 },
     Plaster: { color: [0.56, 0.51, 0.43], rough: 0.9 },

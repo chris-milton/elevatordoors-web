@@ -6,11 +6,15 @@ function ShapeTests(test, check) {
   // Each kind of doors as it is first wanted, and the one being measured.
   const built = new Map(), kinds = Entrance.all;
   let scene;
-  const use = (kind) => {
-    if (!built.has(kind)) built.set(kind, new Scene(kind));
-    return (scene = built.get(kind));
+  // Fitted with an interlock and the MOVFR, or with the MONXT.
+  const fit = (what) => (what === 'monxt' ? ['gal', 'monxt'] : [what, 'movfr']), fittings = [...Mechanism.Interlocks, 'monxt'];
+  const use = (kind, interlock = 'gal') => {
+    const name = `${kind.key} ${interlock}`;
+    if (!built.has(name)) built.set(name, new Scene(kind, ...fit(interlock)));
+    return (scene = built.get(name));
   };
   const { Rubber, VanePaint, Bright, Zinc, Copper, Insulator, Olive, Nylon, StopRed } = Look.Paint;
+  const N = Nxt;
   const mm = (v) => `${(v * 1000).toFixed(2)} mm`;
 
   // Every part, with where it stands.
@@ -63,15 +67,15 @@ function ShapeTests(test, check) {
     return Math.max(deepest, depth);
   }, -Infinity);
 
-  function show(kind = Entrance.center) {
+  function show(kind = Entrance.center, interlock = 'gal') {
     const doors = new Doors();
-    doors.setEntrance(kind.key);
-    use(kind).pose(doors);
+    doors.fit(kind.key, ...fit(interlock));
+    use(kind, interlock).pose(doors);
     return doors;
   }
   // The doors through a whole cycle, posed as the page would.
-  function through(look, kind = Entrance.center) {
-    const doors = show(kind);
+  function through(look, kind = Entrance.center, interlock = 'gal') {
+    const doors = show(kind, interlock);
     doors.cycle();
     let frames = 0;
     for (; frames < 1500 && !(frames > 60 && doors.control.state === 'closed' && doors.sim.atRest); ++frames) {
@@ -86,7 +90,7 @@ function ShapeTests(test, check) {
   test('Every solid drawn is closed, and faces out', () => {
     let solids = 0, triangles = 0;
     const leaks = [];
-    for (const kind of kinds) for (const part of (use(kind), everywhere()).keys())
+    for (const interlock of fittings) for (const kind of kinds) for (const part of (use(kind, interlock), everywhere()).keys())
       for (const [material, shape] of part.shapes) {
         if (material.ink) continue;
         const p = shape.points, f = shape.faces, edges = new Map();
@@ -133,6 +137,170 @@ function ShapeTests(test, check) {
       room.push(mm(rollers - vane));
     }
     return `vanes overlap the rollers by ${room.join(', ')}`;
+  });
+
+  test('With the E5A too the car passes a landing: blocks short of its sill, the vane between them and short of the landing’s', () => {
+    const room = [];
+    for (const kind of kinds) {
+      show(kind, 'e5a');
+      const blocks = scene.blocks.flatMap((part) => corners(part)), vane = corners(scene.vane);
+      const car = least(corners(scene.car, null, true), 2), door = most(corners(scene.hatch[0], null, true), 2);
+      check(door < 0.0475 && car > 0.021, `${kind.key}: the hoistway door reaches ${mm(door)}, the car ${mm(car)}`);
+      check(most(blocks, 2) - least(vane, 2) > 0.012, `${kind.key}: vane and blocks overlap only ${mm(most(blocks, 2) - least(vane, 2))}`);
+      // Whatever is before the blocks as the car goes by is between them.
+      const [open, shut] = scene.blocks.map((part) => corners(part)), deep = vane.filter((p) => p[2] < most(blocks, 2) + 0.002);
+      const left = least(deep, 0) - most(shut, 0), right = least(open, 0) - most(deep, 0);
+      check(Math.abs(left - DriveBlocks.CloseGap) < 0.0004 && Math.abs(right - DriveBlocks.OpenGap) < 0.0004, `${kind.key}: ${mm(left)} and ${mm(right)} to the blocks`);
+      room.push(mm(right));
+    }
+    return `${room[0]} from the nearer block`;
+  });
+
+  test('With the MONXT too the car passes a landing: rollers short of its sill, vanes between them and short of the landing’s', () => {
+    const room = [];
+    for (const kind of kinds) {
+      show(kind, 'monxt');
+      const { clutch, release, swing, bars, sensing } = scene.monxt, tires = [release, swing].map((part) => corners(part, [Look.Paint.RollerRed]));
+      const car = least(corners(scene.car, null, true), 2), hall = most([...corners(scene.hatch[0], null, true), ...corners(scene.monxt.hatchBox.still, null, true)], 2);
+      check(hall < 0.0475 && car > 0.021, `${kind.key}: the hoistway door reaches ${mm(hall)}, the car ${mm(car)}`);
+      const vanes = corners(clutch, null, true).filter((p) => p[2] < most(tires[0], 2) + 0.002);
+      check(most(tires[0], 2) - least(vanes, 2) > 0.012, `${kind.key}: vanes and rollers overlap only ${mm(most(tires[0], 2) - least(vanes, 2))}`);
+      const left = least(vanes, 0) - most(tires[0], 0), right = least(tires[1], 0) - most(vanes, 0);
+      check(Math.abs(left - Nxt.Clearance) < 0.0004 && Math.abs(right - Nxt.Clearance) < 0.0004, `${kind.key}: ${mm(left)} and ${mm(right)} to the rollers`);
+      room.push(mm(Math.min(left, right)));
+    }
+    return `${room[0]} from the nearer roller`;
+  });
+
+  for (const kind of kinds) test(`The MONXT’s clutch, as drawn: vanes, rollers, strip, keepers and belt meet just as the physics has them (${kind.name})`, () => {
+    const mx = show(kind, 'monxt') && scene.monxt, { RollerRed } = Look.Paint, In = 0.0254;
+    let vanes = 0, slot = -Infinity, links = 0, hitch = 0, held = Infinity, pushed = 0;
+    // The keeper's head by its bridge, over the springs that make the contact.
+    const over = (lock, keeper) => least(corners(keeper, [Copper]), 1) - most(lock.leaves.flatMap(({ part }) => corners(part)), 1);
+    const frames = through((m) => {
+      const b = m.belt, all = everywhere(), at = (part, p = [0, 0, 0]) => Matrix.apply(all.get(part), p);
+      // Vanes' faces against the tires, a little over three inches of each.
+      const gone = m.car[0] - m.hatch[0], gaps = [N.closingOut(b.lever[0]) - gone - N.Clearance, N.sensingOut(b.lever[0], b.down) + gone - N.Clearance - m.u];
+      const faces = [least(corners(mx.bars[0], [Look.Paint.Aluminum]), 0), most(corners(mx.sensing), 0)];
+      const tires = [most(corners(mx.release, [RollerRed]), 0), least(corners(mx.swing, [RollerRed]), 0)];
+      vanes = Math.max(vanes, Math.abs(tires[0] - faces[0] - gaps[0]), Math.abs(faces[1] - tires[1] - gaps[1]));
+      // The strip's pin in the slot of the keeper's tail.
+      const [px, py] = at(mx.strip, [0, 4.78 * In - N.StripTravel, 0]), [kx, ky] = at(mx.carKeeper), turn = Math.atan2(all.get(mx.carKeeper)[1], all.get(mx.carKeeper)[0]);
+      const along = (px - kx) * Math.cos(turn) + (py - ky) * Math.sin(turn), across = -(px - kx) * Math.sin(turn) + (py - ky) * Math.cos(turn);
+      slot = Math.max(slot, Math.abs(across) + 0.0032 - 0.15 * In, 1.1 * In + 0.0032 - along, along + 0.0032 - 1.76 * In);
+      // The link's far pin, on the release roller's arm.
+      const pin = at(mx.swing, [-1.23 * In, -0.91 * In, 0]), end = at(mx.link, [mx.linkLength * In, 0, 0]);
+      links = Math.max(links, Math.hypot(pin[0] - end[0], pin[1] - end[1]));
+      // The lever's bolt, and the hitch it is in.
+      mx.units.forEach((unit, i) => {
+        const h = N.Spread, bolt = at(unit.lever, [unit.way * N.HitchArm * Math.sin(h), N.HitchArm * Math.cos(h), 0]);
+        hitch = Math.max(hitch, Math.abs(bolt[0] - at(mx.hitches[i])[0]));
+        // The locking arm's ear under the lever's while that is held.
+        const roller = at(unit.arm, [0, -2.76 * In, 0])[0], plate = scene.strike + unit.way * (Monxt.HubX + (-1.1 + N.ArmOver / In - 0.25) * In);
+        const off = unit.way * (roller - plate) - 0.25 * In;
+        if (Math.abs(m.car[i]) < N.ArmFrom) pushed = Math.max(pushed, Math.abs(off));
+        else held = Math.min(held, off);
+      });
+      // Contacts: made, the bridge is on the springs, and broken, off them.
+      for (const [lock, keeper, made, open] of [[mx.hatchBox, mx.hatchKeeper, m.doorLock, m.hatch[0]], [mx.carBox, mx.carKeeper, b.seated >= N.CarLatch.contact && m.car[0] < 0.002, m.car[0]]]) {
+        if (open > 0.004) continue;
+        const gap = over(lock, keeper);
+        check(made ? gap < 0.0012 : gap > -0.0012, `${made ? 'made' : 'broken'}, a bridge is ${mm(gap)} from its springs`);
+      }
+    }, kind, 'monxt');
+    check(vanes < 0.0004, `a vane is ${mm(vanes)} from where the physics has it`);
+    check(slot < 0.0003, `the strip’s pin goes ${mm(slot)} into its slot’s edge`);
+    check(links < 0.001, `the link misses its pin by ${mm(links)}`);
+    check(hitch < 0.0004, `a hitch misses its bolt by ${mm(hitch)}`);
+    check(pushed < 0.0006 && held > -0.0002, `a locking arm’s roller is ${mm(pushed)} off its plate`);
+    return `${frames} frames, within ${mm(Math.max(vanes, links, hitch, pushed))}`;
+  });
+
+  for (const kind of kinds) test(`The MONXT’s keepers, as drawn, are down behind their blocks when locked, and clear of them on the way by (${kind.name})`, () => {
+    show(kind, 'monxt');
+    const mx = scene.monxt, said = [], locks = () => [[mx.hatchBox, mx.hatchKeeper], [mx.carBox, mx.carKeeper]];
+    // The keeper's catching face, and the horn of the block before that.
+    const horn = (lock) => corners(lock.still, [Insulator]).filter((p) => p[0] > scene.strike - 1 && p[0] > most(lock.leaves.flatMap(({ part }) => corners(part)), 0));
+    for (const [lock, keeper] of locks()) {
+      const head = corners(keeper, [Insulator]).filter((p) => p[0] < Matrix.apply(everywhere().get(keeper), [-0.06, 0, 0])[0]), block = horn(lock);
+      const lap = most(block, 1) - least(head, 1), room = least(block, 0) - most(head.filter((p) => p[1] < most(block, 1) - 0.002), 0);
+      check(Math.abs(lap - Nxt.CarLatch.depth) < 0.0006, `a keeper is ${mm(lap)} deep`);
+      check(Math.abs(room - Nxt.CarLatch.play) < 0.0006, `a keeper has ${mm(room)} of play`);
+      said.push(mm(lap));
+    }
+    let near = Infinity;
+    through((m) => {
+      for (const [[lock, keeper], open] of locks().map((pair, i) => [pair, i ? m.car[0] : m.hatch[0]])) {
+        if (open < 0.0035 || open > 0.03) continue;
+        const top = most(horn(lock), 1), head = corners(keeper, [Insulator]).filter((p) => p[0] < Matrix.apply(everywhere().get(keeper), [-0.06, 0, 0])[0]);
+        near = Math.min(near, least(head.filter((p) => p[0] > least(horn(lock), 0)), 1) - top);
+      }
+      // On center-opening doors the rocker is up in the other panel's keeper
+      // while they are locked, and out of its way as it goes.
+      if (kind.side) return;
+      for (const [lock, fixed, open, locked] of [[mx.hatchBox, mx.fixedHatch, m.hatch[1], m.hookEngagement], [mx.carBox, mx.fixedCar, m.car[1], m.car[0] < 0.002 ? m.belt.seated : 0]]) {
+        const all = everywhere(), hook = corners(lock.rocker, [Zinc]).filter((p) => p[0] < Matrix.apply(all.get(lock.rocker), [-0.069, 0, 0])[0]), tongue = corners(fixed, [Insulator]).filter((p) => p[0] < Matrix.apply(all.get(fixed), [-8 * 0.0254, 0, 0])[0]);
+        const lap = most(hook, 1) - least(tongue, 1);
+        if (locked >= Nxt.CarLatch.depth - 0.0005) check(lap > 0.0105 && open < 0.004, `locked, the rocker is up only ${mm(lap)}`);
+        else if (open > 0.004 && open < 0.06) check(lap < 0.0005, `the rocker is ${mm(lap)} up in a keeper that is going by`);
+      }
+    }, kind, 'monxt');
+    check(near > -0.0005, `a keeper passes ${mm(-near)} into its block`);
+    return `${said.join(' and ')} deep, ${mm(near)} over going by`;
+  });
+
+  for (const kind of kinds) test(`The E5A, as drawn: vane, block, heel and stop meet just as the physics has them (${kind.name})`, () => {
+    const B = DriveBlocks;
+    let worst = 0, heel = 0, into = -Infinity, low = Infinity, engaged = 0;
+    const frames = through((m) => {
+      const [open] = scene.blocks, all = everywhere().get(open), t = m.clutch.turn[0];
+      // The vane's rounded edge, against the block's face.
+      const face = [Matrix.apply(all, [-B.FaceAt, 0, 0.0075]), Matrix.apply(all, [-B.FaceAt, 0, 0.0245])], edge = corners(scene.vane).filter((p) => Math.abs(p[1] - face[0][1]) < B.VaneHalf + 0.001 && p[2] < 0.05);
+      const [a, b] = face, l = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      const gap = edge.reduce((v, p) => Math.min(v, ((p[0] - a[0]) * (a[2] - b[2]) + (p[2] - a[2]) * (b[0] - a[0])) / l), Infinity);
+      const want = m.clutch.gaps[0] * Math.cos(t);
+      if (Math.abs(want) < 0.004) worst = Math.max(worst, Math.abs(gap - want));
+      if (m.clutch.gaps[0] < 0.0003 && m.hatch[0] > 0.01) ++engaged;
+      // The heel on the lock plate's bracket, and the tail over its stop.
+      const bracket = corners(scene.lockPlate, [Zinc]).filter((p) => p[2] < B.PinDeep - B.Heel + 0.0004 && p[1] < all[13] + 0.012);
+      const at = Matrix.apply(all, [0, 0, -B.Heel])[0] - most(bracket, 0);
+      if (m.clutch.onLock > 0.5) heel = Math.max(heel, Math.abs(at));
+      const tail = Matrix.apply(all, [B.StopAt, 0, B.TailUnder]);
+      low = Math.min(low, tail[2] - most(corners(scene.stops[0]), 2));
+      into = Math.max(into, m.clutch.rearForce);
+    }, kind, 'e5a');
+    check(worst < 0.0006, `vane and block are drawn ${mm(worst)} from where the physics has them`);
+    check(heel < 0.0006, `the heel is ${mm(heel)} from its bracket`);
+    check(low > -0.0015 && low < 0.001, `the tail comes to ${mm(low)} over its stop bolt`);
+    check(engaged > 150, 'it hardly pushed');
+    return `${frames} frames, within ${mm(Math.max(worst, heel))}`;
+  });
+
+  for (const kind of kinds) test(`The E5A’s hook, as drawn, is behind its keeper, goes over it on the way by, and takes its beak and bridge out of the box (${kind.name})`, () => {
+    const B = DriveBlocks;
+    show(kind, 'e5a');
+    const pin = corners(scene.keeper), middle = [(least(pin, 0) + most(pin, 0)) / 2, (least(pin, 1) + most(pin, 1)) / 2], radius = (most(pin, 0) - least(pin, 0)) / 2;
+    // The lock plate's outline by the hook: how near the pin comes to it.
+    const plates = () => corners(scene.lockPlate, [Olive, Look.Paint.BeakFiber]).filter((p) => p[0] < middle[0] + 0.05);
+    const nearest = () => plates().reduce((v, p) => Math.min(v, Math.hypot(p[0] - middle[0], p[1] - middle[1])), Infinity) - radius;
+    const hook = corners(scene.lockPlate, [Olive]).filter((p) => p[0] < middle[0]), lap = most(pin, 1) - least(hook, 1);
+    check(Math.abs(lap - B.Latch.depth) < 0.0004, `hooked by ${mm(lap)}`);
+    check(most(hook.filter((p) => p[1] < middle[1]), 0) < least(pin, 0), 'the hook is not behind its pin');
+    const box = corners(scene.lockBox, [Zinc]).filter((p) => p[1] < middle[1] + 0.05), roof = most(box.filter((p) => p[0] < middle[0]), 1);
+    let near = Infinity, high = -Infinity, touched = 0;
+    through((m) => {
+      near = Math.min(near, nearest());
+      const bridge = corners(scene.lockPlate, [Copper]), fingers = corners(scene.fingers);
+      if (Math.abs(m.hatch[0]) < 0.006) high = Math.max(high, most(bridge, 1));
+      const gap = least(bridge, 1) - most(fingers, 1);
+      check((m.hatch[0] > 0.001 || m.hookLift > 0.0023) || m.hookEngagement < B.Latch.contact || gap < 0.0003, `made, the bridge is ${mm(gap)} off its fingers`);
+      if (m.doorLock) ++touched;
+      else if (m.hatch[0] < 0.004) check(gap > -0.0004, `broken, the bridge is ${mm(-gap)} into its fingers`);
+    }, kind, 'e5a');
+    check(near > -0.0005, `it passes ${mm(-near)} into the keeper`);
+    check(high < roof - 0.002, `the bridge comes within ${mm(roof - high)} of the box’s top`);
+    check(touched > 20, 'the contact never made');
+    return `hooked by ${mm(lap)}`;
   });
 
   // Rubber gives under a push, in the physics, so what is drawn is held to
@@ -277,7 +445,7 @@ function ShapeTests(test, check) {
 
   // The physics gives the link a little spring, up to 1/16 in. here.
   const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  for (const kind of kinds) test(`The MOVFR’s crank, links and arms keep their lengths, as drawn, and are pinned where they meet (${kind.name})`, () => {
+  for (const kind of kinds) for (const interlock of Mechanism.Interlocks) test(`The MOVFR’s crank, links and arms keep their lengths, as drawn, and are pinned where they meet (${kind.name}, ${interlock === 'gal' ? 'GAL’s clutch' : 'the E5A’s vane'})`, () => {
     let give = 0;
     through((m) => {
       const all = everywhere(), point = (part, x, y = 0) => Matrix.apply(all.get(part), [x, y, 0]);
@@ -289,13 +457,13 @@ function ShapeTests(test, check) {
         // The pins on the pulley's face, turning with it.
         const pins = [...pulley.shapes.get(Look.Paint.Brass).points].length;
         check(pins > 0, 'the crank has no pins');
-        const down = i === 0 ? scene.clutchLink : scene.doorLink.link;
+        const down = scene.doorLinks.find((door) => door.i === i)?.link ?? scene.clutchLink;
         give = Math.max(give, span(point(swing, -arm.lower), point(down, arm.clutchLink)));
       });
       // The pulley's own crank pin, against the link's end.
       const first = swings[0].arm;
       check(span(point(pulley, first.crank), point(swings[0].link, 0)) < 1e-9, 'the crank and the connecting link part company');
-    }, kind);
+    }, kind, interlock);
     check(give < 0.0016, `a door’s link is ${mm(give)} off its pin`);
     return `within ${mm(give)}`;
   });
@@ -330,7 +498,7 @@ function ShapeTests(test, check) {
   test('Two-speed doors, as drawn: the relating cable’s clips stay between its sheaves, and one panel laps the other and the jambs', () => {
     const kind = Entrance.two;
     let near = Infinity, laps = Infinity;
-    through((m) => {
+    for (const interlock of ['gal', 'monxt']) through((m) => {
       const lead = kind.strike + m.hatch[0], slow = scene.slowAt + m.hatch[1];
       laps = Math.min(laps, lead + kind.width - slow, slow + kind.width - Entrance.Half);
       for (const [fast, back] of [[scene.hatch[0], scene.hatch[1]], [scene.carDoor[0], scene.carDoor[1]]]) {
@@ -340,7 +508,7 @@ function ShapeTests(test, check) {
         const [a, b] = [least(sheaves, 0), most(sheaves, 0)].map((x, i) => x + (i ? -0.023 : 0.023));
         near = Math.min(near, least(clip, 0) - a, b - most(clip, 0));
       }
-    }, kind);
+    }, kind, interlock);
     check(near > 0.005, `a clip comes within ${mm(near)} of a sheave’s middle`);
     check(laps > 0.012, `the panels lap by only ${mm(laps)}`);
     return `clips ${mm(near)} off, lapped by ${mm(laps)} or more`;

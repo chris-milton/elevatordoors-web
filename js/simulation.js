@@ -15,13 +15,19 @@ class Simulation {
   constructor() {
     this.mechanism = new Mechanism();
     this.control = new Control(this.mechanism);
+    // Each operator's board, kept with its settings while the other is on.
+    this.boards = { movfr: this.control };
     this.reset();
   }
 
-  // Other doors, shut and at rest.
-  fit(entrance) {
-    this.mechanism.fit(entrance);
-    this.control.fit(this.mechanism);
+  // Other doors, another interlock or another operator, shut and at rest.
+  fit(entrance, interlock, operator) {
+    const { mechanism, boards } = this, { lightCurtain } = this.control.settings;
+    mechanism.fit(entrance, interlock, operator);
+    if (boards[mechanism.operator]) boards[mechanism.operator].fit(mechanism);
+    else boards[mechanism.operator] = new BeltControl(mechanism);
+    this.control = boards[mechanism.operator];
+    this.control.configure({ ...this.control.settings, lightCurtain });
     this.reset();
   }
 
@@ -57,7 +63,7 @@ class Simulation {
     const m = this.mechanism;
     const before = this.control.state;
     // The light curtain's beams cross the car door's opening.
-    const drive = this.control.update(dt, m.crankFraction, m.obstructionIn, this.power);
+    const drive = this.control.update(dt, m.operatorShare, m.obstructionIn, this.power);
     m.step(dt, drive);
     this.watch(before, dt);
   }

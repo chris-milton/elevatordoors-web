@@ -1,6 +1,6 @@
 # Elevator Doors 3D
 
-A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors, a GAL MOVFR operator, the clutch on the car door, the hoistway door's rollers, interlock and closer, and the cab behind them. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
+A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors; a GAL MOVFR operator with a choice of two interlocks (GAL's LWZ-2 with its clutch, or a Westinghouse E5A with a fixed vane), or a GAL MONXT with its own; the closer, and the cab behind them. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
 
 Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: nothing to install, no web server and no network, and it can be copied anywhere by itself. It needs WebGL 2, which current browsers have.
 
@@ -23,7 +23,7 @@ Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: n
 
 With see-through on, the car door, its brackets, the clutch's base and the whole cab but its floor and operating panel are drawn clear and in outline, since from the car they stand in front of everything worth seeing. With it off, the cab's walls are solid, and left out on whichever side it is looked at from.
 
-`D` cycles the doors, `Y` goes to the next kind of doors, and `F1` lists the rest of the keys.
+`D` cycles the doors, `Y` goes to the next kind of doors, `I` changes the interlock, `Shift+I` the operator, and `F1` lists the rest of the keys.
 
 ## What it simulates
 
@@ -44,23 +44,43 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
   - With no rollers there, away from a landing, it drops. The rod lets the zone lock's bracket down past the roller on its cam, into a catch, and the car door stops about 7/8 in. open.
   - With the hoistway door open there are no rollers there at a landing either. `J` reaches in and holds the sensing vane back by hand, which lifts the bracket and lets the car door open.
   - On the hoistway door, a release roller on a bell crank lifts a link up the door to the beak and its keeper.
+- **The Westinghouse E5A interlock and its fixed vane,** in place of GAL's:
+  - The vane is one long channel bolted to the car door. Nothing on it moves. Two nylon blocks on the hoistway door stand either side of it, tied by a spring.
+  - Opening, the vane comes up to the opening block and turns it on its pin. The block's heel pushes the lock plate's bracket over, and the plate swings up about its far bolt, taking the beak and its hook with it. The contact breaks after about 0.34 in. of car door travel, the hook is clear at 0.44 in., and the block's tail comes down on its stop bolt. From there the vane pushes the door, which moves at a little over 1/2 in.
+  - Closing, the closer weight keeps the hoistway door on the vane. Once it is shut, the vane backs off, the block turns back, and the plate drops the hook behind its keeper and the bridge onto its contacts.
+  - If the hoistway door gets ahead of the vane, the closing block catches it.
+  - The key lifts the plate from the landing. A door let go of shuts by its closer, and the beak rides up over the keeper.
+  - There is no zone lock with it, so away from a landing the car door opens by itself.
+- **The GAL MONXT operator, its NXT clutch and its two interlocks,** in place of the MOVFR and whichever interlock that had:
+  - The motor turns a toothed belt along the header, with no gears, chain or crank. An encoder on it tells the board where the doors are, so there are no cams or limit switches either.
+  - The belt isn't fastened to the car door. It is hitched to a lever on the clutch, and has to turn that over before the door will follow. As the lever turns, two bars draw apart and spread the clutch's vanes between the two rollers on the hoistway door.
+  - The opening side's vane is the sensing vane. It meets the release roller and pushes it over to its stop screw, which lifts the hoistway door's keeper out of its interlock. Then the vane itself has to give, and pushes a strip down the clutch's middle, which lifts the car door's keeper out of an interlock on the header.
+  - Away from a landing there is no roller to push the vane back, so the car door's keeper stays down. The car door is locked, and there is no zone lock.
+  - Spread, the lever is on dead center and a locking arm holds it there. Closing, an angle on the header pushes that arm over in the last 3/8 in., and the belt goes on to fold the clutch and drop both keepers.
+  - On center-opening doors each interlock has a rocker too. The clutch's keeper pushes it up behind a fixed keeper on the other panel, so both panels are locked. On the car door each panel hangs from the belt by a lever of its own.
 - **The rest:** the closer weight, the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.
 
-Two adjustments are the clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track.
+Two adjustments are the GAL clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track. The E5A has two others: where the vane is bolted along the car door, and the opening block's stop bolt. With the bolt too far out the hook can't lift clear, and the doors stall. The MONXT has its release roller's stop screw. Farther out, more of the clutch's movement goes to the hoistway door's keeper and less to the car door's. Too far either way and one of them stays locked.
 
 It takes 10,000 steps a second, in SI units, and shows Imperial ones.
 
 ### Where the numbers come from
 
-- **GAL's manuals** ([LWZ-2](https://www.gal.com/wp-content/uploads/2019/05/LWZ-2-INSTRUCTIONS-MANUAL_1.pdf), [MOVFR](https://www.gal.com/wp-content/uploads/2019/05/MOVFR-Installation-Manual.pdf)): what each part of the clutch has done by each quarter inch of travel, its cam's setting, its clearances, the operator's arm lengths for 42 in. openings, where its cams are set, and its speeds from the factory.
-- **Scaled from the figures in those manuals:** the sizes and places of the clutch's base, the vanes and their arms, and of the operator's plate, pulleys, box, motor and board.
+- **GAL's manuals** ([LWZ-2](https://www.gal.com/wp-content/uploads/2019/05/LWZ-2-INSTRUCTIONS-MANUAL_1.pdf), [MOVFR](https://www.gal.com/wp-content/uploads/2019/05/MOVFR-Installation-Manual.pdf), and the MONXT's, DOC-0137N): what each part of the clutch has done by each quarter inch of travel, its cam's setting, its clearances, the operator's arm lengths for 42 in. openings, where its cams are set, and its speeds from the factory. For the MONXT: the motor's rating, how far the belt goes to work the clutch, its high and nudging speeds and closing torque, the energy it closes the doors with, and what each part of its clutch and interlocks does.
+- **Scaled from the figures in those manuals:** the sizes and places of the clutch's base, the vanes and their arms, and of the operator's plate, pulleys, box, motor and board; and all of the MONXT, its clutch and its interlocks.
+- **The E5A:** how it works is from Westinghouse's patent for this kind of lock ([US 3,447,637](https://patents.google.com/patent/US3447637A/en)). Where it stands on the door, the space between its blocks and the vane's clearances are from TK Elevator's [LD-16 door operator manual](https://shop-us.tkelevator.com/media/download_files/component_manuals/ld_16_udo_mod.pdf), and its looks from photographs. The inside of the lock box, the key's rod, the weights, the springs and the exact strokes are this simulation's own.
 - **This simulation's own:** the springs' loads, the weights, the zone lock's small levers, the cab, and all the rest, chosen to behave like the real thing.
 
 Where it departs from GAL's:
 
 - The close vane is fully out by about 1 1/8 in. of travel, where the manual has it out at 1 in.
 - The manual gives the ramps in seconds. They are taken here to be for 120 Hz.
+- That manual sets the E5A's clearances for its own clutch: 0.688 in. on the opening side and 0.295 in. on the closing side. They are the other way about here. A vane that can't move would leave the hoistway door 0.7 in. short of open.
+- With the E5A the operator opens and slows more gently than its factory settings, since only the closer holds the hoistway door to the vane. Any faster, and the door runs on ahead and knocks.
 - Side-opening doors start slower than the factory's settings, with less closing torque and a quicker slowdown. At the factory's they would close harder than the code allows, and arrive open with a bang.
+
+- The MONXT's slow and final speeds are higher than the ones it is shipped with, and its ramps shorter. Those are for setting it up, to be raised on the job. On side-opening doors its closing torque is lower, to stay within the code's 30 lbf.
+- The MONXT's keepers are 12 mm deep in their interlocks. The manual gives only the least the code allows, 7 mm.
 
 It is no guide to adjusting a real door.
 
@@ -70,11 +90,14 @@ It is no guide to adjusting a real door.
 |---|---|
 | `js/entrance.js` | The kinds of doors, and what differs from one to the next |
 | `js/clutch.js` | The LWZ-2, its zone lock, and the drive arms |
+| `js/blocks.js` | The E5A's blocks and the fixed vane |
+| `js/nxt.js`, `beltcontrol.js` | The MONXT's belt, clutch and car door interlock, and its board |
 | `js/mechanism.js`, `control.js`, `simulation.js`, `doors.js` | The rest of the physics, the control board, a cycle's measurements, and what the page asks of them |
 | `js/shapes.js` | Plates, turned parts, springs and bolts, as triangles |
 | `js/renderer.js` | Drawing them with WebGL 2: metals and paint, one lamp's shadows, see-through parts |
 | `js/look.js` | What the drawing is made of: metals, paints, lamps, and small parts used over and over |
 | `js/operator.js` | The MOVFR |
+| `js/monxt.js` | The MONXT, its clutch and its interlocks |
 | `js/cab.js` | The cab |
 | `js/scene.js` | The entrance, part by part, and its pose |
 | `js/camera.js`, `labels.js`, `frames.js`, `app.js` | The view, the labels, when it is drawn, and the page |
@@ -85,11 +108,11 @@ It uses no libraries. Nothing before `camera.js` in that list knows about the pa
 
 `python bin/serve.py`, then open <http://localhost:8137/tests/index.html>.
 
-They hold the clutch to its manual: the timing of its parts opening and closing, its cam's setting, and its zone lock at a landing, away from one, and lifted by hand. They run every kind of doors, and hold each to the code's closing energy and force, and the operator to its manual's arm lengths and cam settings. Then they measure the drawing itself through whole cycles: that the vanes meet the rollers where the physics has them, that the cam rolls on its roller, that the beak and zone lock catch and clear, that the operator's crank, links, arms and chain stay joined, and that the car can pass a landing. `?part=2/4` runs the second quarter of them, so several pages can share the work.
+They hold the clutch to its manual: the timing of its parts opening and closing, its cam's setting, and its zone lock at a landing, away from one, and lifted by hand. They hold the E5A to its order, its hook to its keeper, and the hoistway door to its vane. They hold the MONXT to the order in which it unlocks and locks both doors, to staying shut away from a landing, and to going on again after the power, a hand or the car leaving has caught it at any moment. They run every kind of doors, and hold each to the code's closing energy and force, and the operator to its manual's arm lengths and cam settings. Then they measure the drawing itself through whole cycles: that the vanes meet the rollers where the physics has them, that the cam rolls on its roller, that the beak and zone lock catch and clear, that the operator's crank, links, arms and chain stay joined, and that the car can pass a landing. `?part=2/4` runs the second quarter of them, so several pages can share the work.
 
 ## Links
 
-The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
+The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two), `interlock` (gal, e5a), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
 
 ## License
 

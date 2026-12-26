@@ -50,6 +50,8 @@
   });
 
   ClutchTests(test, check);
+  BlockTests(test, check);
+  MonxtTests(test, check);
   EntranceTests(test, check);
   ShapeTests(test, check);
   FrameTests(test, check);
