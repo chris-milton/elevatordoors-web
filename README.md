@@ -36,7 +36,7 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
   - A crank across the drive pulley's face swings a drive arm through a connecting link. Center-opening doors have an arm for each panel, on either end of the crank. Side-opening doors have one long arm on a stand.
   - Cams on the pulley's shaft tell the board where the doors are. Opening, it runs slow for the first 1/2 in., fast to three quarters of the way, then at medium speed, then slow for the last 4 in. Closing, it runs fast, then slow for the last 4 in. The board's lamps and the drive's display show it.
   - Stop rollers on the pulley meet a fixed stop at either end.
-  - The board also limits the closing torque, reopens the doors and nudges them shut.
+  - The board also limits the closing torque, reopens the doors, and nudges them shut 20 s after the light curtain first held them, however often it has been clear since.
 - **The GAL LWZ-2 clutch, zone lock and interlock:**
   - The drive arm works the car door through the clutch link, so where the door is settles the link's angle.
   - The clutch cam turns with that link. Near closed it holds the close vane swung back out of the rollers' way. Past the cam's edge a cone spring swings the vane out behind the pickup roller.
@@ -47,8 +47,8 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
 - **The Westinghouse E5A interlock and its fixed vane,** in place of GAL's:
   - The vane is one long channel bolted to the car door. Nothing on it moves. Two nylon blocks on the hoistway door stand either side of it, tied by a spring.
   - Opening, the vane comes up to the opening block and turns it on its pin. The block's heel pushes the lock plate's bracket over, and the plate swings up about its far bolt, taking the beak and its hook with it. The contact breaks after about 0.34 in. of car door travel, the hook is clear at 0.44 in., and the block's tail comes down on its stop bolt. From there the vane pushes the door, which moves at a little over 1/2 in.
-  - Closing, the closer weight keeps the hoistway door on the vane. Once it is shut, the vane backs off, the block turns back, and the plate drops the hook behind its keeper and the bridge onto its contacts.
-  - If the hoistway door gets ahead of the vane, the closing block catches it.
+  - Closing, the operator starts the car door quicker than the closer weight can bring the hoistway door after it. The vane crosses the gap, knocks on the closing block and bounces off it a time or two. By about the middle of the way the closer has the opening block back on the vane, and it stays there, the hook held up over the keeper. Once the hoistway door is shut, the vane backs off, the block turns back, and the plate drops the hook behind its keeper and the bridge onto its contacts.
+  - Opening, if the hoistway door gets ahead of the vane, the closing block catches it.
   - The key lifts the plate from the landing. A door let go of shuts by its closer, and the beak rides up over the keeper.
   - There is no zone lock with it, so away from a landing the car door opens by itself.
 - **The GAL MONXT operator, its NXT clutch and its two interlocks,** in place of the MOVFR and whichever interlock that had:
@@ -76,7 +76,7 @@ Where it departs from GAL's:
 - The close vane is fully out by about 1 1/8 in. of travel, where the manual has it out at 1 in.
 - The manual gives the ramps in seconds. They are taken here to be for 120 Hz.
 - That manual sets the E5A's clearances for its own clutch: 0.688 in. on the opening side and 0.295 in. on the closing side. They are the other way about here. A vane that can't move would leave the hoistway door 0.7 in. short of open.
-- With the E5A the operator opens and slows more gently than its factory settings, since only the closer holds the hoistway door to the vane. Any faster, and the door runs on ahead and knocks.
+- With the E5A the operator opens more gently than its factory settings, since only the closer holds the hoistway door to the vane. Any faster, and the door runs on ahead and knocks. It closes as it does with GAL's clutch, knock and all.
 - Side-opening doors start slower than the factory's settings, with less closing torque and a quicker slowdown. At the factory's they would close harder than the code allows, and arrive open with a bang.
 
 - The MONXT's slow and final speeds are higher than the ones it is shipped with, and its ramps shorter. Those are for setting it up, to be raised on the job. On side-opening doors its closing torque is lower, to stay within the code's 30 lbf.

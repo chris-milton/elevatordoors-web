@@ -12,7 +12,8 @@
 // close limit (DCL).
 const Control = (() => {
   // Open with a close called for, the doors wait this long once the light
-  // curtain is clear; held open by it this long, they nudge.
+  // curtain is clear. This long after it first held them and still not shut,
+  // however often it has been clear since, they nudge.
   const Dwell = 1.0;
   const NudgeAfter = 20.0;
   // A stall: the cams advancing less than this share of the travel in this
@@ -149,6 +150,9 @@ const Control = (() => {
         else this.enter(this.closeLimit ? 'closed' : 'closing');
       }
 
+      if (this.request !== 'close') this.blocked = 0;
+      else if (this.blocked > 0 || (this.reopen && this.state !== 'closed')) this.blocked += dt;
+
       switch (this.state) {
         case 'closed':
           if (this.request === 'open') this.enter('opening');
@@ -168,16 +172,13 @@ const Control = (() => {
         case 'open':
           if (this.request === 'open') {
             this.dwell = 0;
-            this.blocked = 0;
           } else if (this.request === 'nudge') {
+            this.enter('closing');
+          } else if (this.blocked > NudgeAfter) {
+            this.nudging = true;
             this.enter('closing');
           } else if (this.reopen) {
             this.dwell = 0;
-            this.blocked += dt;
-            if (this.blocked > NudgeAfter) {
-              this.nudging = true;
-              this.enter('closing');
-            }
           } else {
             this.dwell += dt;
             if (this.dwell >= Dwell) this.enter('closing');

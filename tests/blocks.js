@@ -1,7 +1,7 @@
 'use strict';
 
 // The Westinghouse E5A and its fixed vane: the order in which it unlocks and
-// locks, that the hoistway door stays on the vane, that it holds when it
+// locks, how the hoistway door keeps to the vane, that it holds when it
 // should, and that GAL's clutch comes back as it was.
 function BlockTests(test, check) {
   const Inches = 39.3701, B = DriveBlocks;
@@ -47,29 +47,63 @@ function BlockTests(test, check) {
     return `car door, in.: ${said.join(', ')}`;
   });
 
-  test('The closer keeps the hoistway door on the vane all the way across, both ways, and it arrives softly', () => {
+  test('Opening, the closer keeps the hoistway door on the vane all the way across, and it arrives softly', () => {
     const said = [];
     for (const kind of Entrance.all) {
       const doors = fitted(kind), m = doors.mechanism, k = m.clutch;
       let parted = 0, hardest = 0, arrival = 0;
-      for (const way of ['open', 'close']) {
-        doors[way]();
-        for (let i = 0; i < 3500; ++i) {
-          doors.advance(2e-3);
-          if (m.hatch[0] > 0.004) parted = Math.max(parted, k.gaps[0]);
-          hardest = Math.max(hardest, m.frontForce, m.rearForce);
-          if (way === 'open' && m.car[0] > kind.travel - 0.004) arrival = Math.max(arrival, m.carV[0]);
-        }
+      doors.open();
+      for (let i = 0; i < 3500; ++i) {
+        doors.advance(2e-3);
+        if (m.hatch[0] > 0.004) parted = Math.max(parted, k.gaps[0]);
+        hardest = Math.max(hardest, m.frontForce, m.rearForce);
+        if (m.car[0] > kind.travel - 0.004) arrival = Math.max(arrival, m.carV[0]);
       }
       check(parted < 0.0005, `${kind.name}: the block parted from the vane by ${inch(parted)} in.`);
       check(hardest < 300, `${kind.name}: ${hardest.toFixed(0)} N on a block`);
       check(arrival < 0.05, `${kind.name}: it arrived open at ${arrival.toFixed(3)} m/s`);
-      const { openTime, closeTime, averageEnergy } = doors.sim.measures;
-      check(openTime < 3.6 && closeTime < 5.5, `${kind.name}: open in ${openTime.toFixed(2)} s, closed in ${closeTime.toFixed(2)} s`);
-      check(averageEnergy / 1.35582 <= 7.37, `${kind.name}: ${averageEnergy.toFixed(1)} J closing`);
-      said.push(`${kind.key} ${openTime.toFixed(1)} and ${closeTime.toFixed(1)} s`);
+      const { openTime } = doors.sim.measures;
+      check(openTime < 3.6, `${kind.name}: open in ${openTime.toFixed(2)} s`);
+      said.push(`${kind.key} ${openTime.toFixed(1)} s`);
     }
     return said.join(', ');
+  });
+
+  test('Closing, it is as quick as with GAL’s clutch: the vane knocks on the closing block, and is back on the other, the hook up, before the keeper', () => {
+    const said = [];
+    for (const kind of Entrance.all) {
+      const [gal, doors] = ['gal', 'e5a'].map((interlock) => {
+        const d = new Doors();
+        d.fit(kind.key, interlock);
+        d.open();
+        d.advance(6);
+        d.close();
+        return d;
+      });
+      const m = doors.mechanism;
+      let knocks = 0, on = false, hardest = 0, away = false, late = 0;
+      gal.advance(8);
+      for (let i = 0; i < 16000; ++i) {
+        doors.advance(5e-4);
+        const { rearForce, frontForce, hatch: [open] } = m;
+        if (rearForce > 1 && !on) ++knocks;
+        on = rearForce > 1;
+        hardest = Math.max(hardest, rearForce, frontForce);
+        // The last 3 in., as far as the keeper.
+        if (open < 0.075 && open > 0.004) {
+          late = Math.max(late, rearForce);
+          away ||= frontForce <= 0 || m.hookLift < B.Latch.depth - 0.0005;
+        }
+      }
+      const { closeTime, averageEnergy } = doors.sim.measures, usual = gal.sim.measures.closeTime;
+      check(Math.abs(closeTime - usual) < 0.15, `${kind.name}: closed in ${closeTime.toFixed(2)} s, and with GAL’s clutch ${usual.toFixed(2)}`);
+      check(averageEnergy / 1.35582 <= 7.37, `${kind.name}: ${averageEnergy.toFixed(1)} J closing`);
+      check(knocks > 0 && knocks < 12 && hardest < 800, `${kind.name}: ${knocks} knocks, ${hardest.toFixed(0)} N at most`);
+      check(!away && !late, `${kind.name}: the vane was off its opening block, or the hook down, near the keeper`);
+      check(doors.control.reversals === 0 && doors.sim.doorsProved, `${kind.name}: not shut and locked at the first try`);
+      said.push(`${kind.key} ${closeTime.toFixed(1)} s, ${(hardest * 0.224809).toFixed(0)} lbf`);
+    }
+    return said.join('; ');
   });
 
   test('Rushed, the hoistway door runs ahead of the vane, and the closing block catches it', () => {

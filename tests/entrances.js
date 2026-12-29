@@ -105,6 +105,32 @@ function EntranceTests(test, check) {
     }
   });
 
+  test('Held by the light curtain, for good or off and on, the doors nudge shut 20 s after it first held them', () => {
+    const Hands = { 'left there': () => true, 'in and out': (t) => t % 4 < 2, 'in only as they close': (t, c) => c.state === 'closing' && c.fraction < 0.8 };
+    for (const operator of Mechanism.Operators) for (const [how, there] of Object.entries(Hands)) {
+      const doors = new Doors(), { control } = (doors.fit('center', 'gal', operator), doors);
+      doors.open();
+      doors.advance(6);
+      doors.close();
+      let t = 0, first = null, nudged = null;
+      for (; t < 60 && control.state !== 'closed'; t += 0.05) {
+        // Once they nudge, the hand is kept clear of them.
+        doors.setObstruction(nudged === null && there(t, control) ? 'hand' : 'none');
+        doors.advance(0.05);
+        if (control.reopen) first ??= t;
+        if (control.nudging) nudged ??= t;
+      }
+      check(nudged - first > 19.5 && nudged - first < 27, `${operator}, a hand ${how}: they nudged ${nudged === null ? 'never' : `after ${(nudged - first).toFixed(1)} s`}`);
+      check(control.state === 'closed' && doors.sim.doorsProved, `${operator}, a hand ${how}: they did not shut`);
+    }
+    // Held but a moment, they shut as usual.
+    const doors = new Doors();
+    doors.open(); doors.advance(6); doors.close();
+    doors.setObstruction('hand'); doors.advance(3); doors.setObstruction('none');
+    for (let k = 0; k < 100; ++k) { doors.advance(0.1); check(!doors.control.nudging, 'they nudged with the doorway clear'); }
+    check(doors.sim.doorsProved, 'they did not shut');
+  });
+
   test('A locked hoistway door of any kind can’t be pulled open; with the key it can, and the closer shuts it', () => {
     for (const kind of Entrance.all) {
       const doors = fitted(kind), m = doors.mechanism, { name } = kind;

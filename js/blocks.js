@@ -8,10 +8,12 @@
 // till its tail is down on its stop bolt. From there block, door and vane go
 // together. As it turns, the block's heel pushes a bracket on the lock plate
 // aside, which swings the plate about its far bolt and lifts the hook at its
-// other end off the keeper: mechanism.js has the hook. Closing, the closer keeps
-// that same block on the vane till the hoistway door is shut. Then the vane
-// backs away, the spring turns the block back, and the plate drops by its own
-// weight.
+// other end off the keeper: mechanism.js has the hook. Closing, the vane starts
+// off quicker than the closer brings the hoistway door after it, crosses to the
+// other block and knocks the door along. The closer then has the door on past
+// it, and the first block is back on the vane, the hook up, well before the
+// keeper. Once the door is shut the vane backs away, the spring turns the block
+// back, and the plate drops by its own weight.
 //
 // The blocks' spacing along the door, and the clearances to either side of what
 // goes between them, are from a manual for a newer operator made to work with
@@ -88,12 +90,13 @@ const DriveBlocks = (() => {
     };
 
     // A fixed vane pushes one way only, and it is the closer that keeps the
-    // hoistway door on it. So the operator is set to slow the doors no quicker
-    // opening, and start them no quicker closing, than the closer can.
+    // hoistway door on it. So opening, the operator is set to slow the doors no
+    // quicker than the closer can. Closing, it runs as with any other clutch:
+    // the vane is off ahead of the closer, and knocks on the closing block.
     static Speeds = {
-      center: { highOpen: 28, openAccel: 45, openDecel: 26, mediumOpen: 16, highClose: 18, closeAccel: 5 },
-      single: { highOpen: 20, openAccel: 45, openDecel: 20, mediumOpen: 16, highClose: 16, closeAccel: 4 },
-      two: { highOpen: 22, openAccel: 45, openDecel: 20, mediumOpen: 16, highClose: 20, closeAccel: 6 },
+      center: { highOpen: 28, openAccel: 45, openDecel: 26, mediumOpen: 16 },
+      single: { highOpen: 20, openAccel: 45, openDecel: 20, mediumOpen: 16 },
+      two: { highOpen: 22, openAccel: 45, openDecel: 20, mediumOpen: 16 },
     };
 
     // ---- What moves with what. ----
