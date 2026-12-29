@@ -514,20 +514,88 @@ function ShapeTests(test, check) {
     return `clips ${mm(near)} off, lapped by ${mm(laps)} or more`;
   });
 
-  test('The cab stands clear of the doors, and as wide as they need', () => {
-    for (const kind of kinds) {
-      const doors = show(kind);
-      const front = least(corners(scene.cab.front), 2);
-      for (let k = 0; k < 5; ++k) {
-        if (k === 1) doors.open();
-        doors.advance(0.7);
-        scene.pose(doors);
-        // The panels, their hangers and the headers' lower parts, up to the
-        // cab's top.
-        const behind = scene.carDoor.flatMap((door) => corners(door, null, true)).filter((p) => p[1] < Entrance.Height + 0.19);
-        check(most(behind, 2) < front - 0.001, `${kind.key}: a door reaches ${mm(most(behind, 2) - front)} into the cab`);
+  // The box round each solid of some parts, and of what moves with them: the
+  // cab's front, the frame and the panels are nothing but boxes.
+  const { Stainless, CarStainless, DoorPaint, CarPaint } = Look.Paint;
+  function boxes(parts, materials = null) {
+    const all = everywhere(), out = [];
+    const visit = (part) => {
+      if (!part.visible) return;
+      for (const [material, shape] of part.shapes) {
+        if (material.ink || (materials && !materials.includes(material))) continue;
+        const { points, faces } = shape, to = Array.from({ length: points.length / 3 }, (_, i) => i), found = new Map();
+        const first = (i) => { while (to[i] !== i) i = to[i] = to[to[i]]; return i; };
+        for (let k = 0; k < faces.length; ++k) to[first(faces[k])] = first(faces[k - (k % 3)]);
+        for (let i = 0; i < to.length; ++i) {
+          const p = Matrix.apply(all.get(part), points.slice(3 * i, 3 * i + 3)), b = found.get(first(i));
+          if (b) p.forEach((v, a) => { b.lo[a] = Math.min(b.lo[a], v); b.hi[a] = Math.max(b.hi[a], v); });
+          else found.set(first(i), { lo: p.slice(0, 3), hi: p.slice(0, 3) });
+        }
+        out.push(...found.values());
+      }
+      part.children.forEach(visit);
+    };
+    parts.forEach(visit);
+    return out;
+  }
+  // How far apart two boxes are; less than nothing if one is in the other.
+  const spaceOf = (a, b) => Math.max(...[0, 1, 2].map((k) => Math.max(a.lo[k] - b.hi[k], b.lo[k] - a.hi[k])));
+
+  for (const kind of kinds) test(`The cab’s front, the frame and the panels run clear of all that moves by them (${kind.name})`, () => {
+    let nearest = Infinity;
+    for (const fitting of fittings) {
+      let frame = 0;
+      through(() => {
+        if (frame++ % 12) return;
+        const near = (what, some, others) => {
+          for (const a of some) for (const b of others) {
+            const d = spaceOf(a, b);
+            check(d > 0.0015, `${fitting}: ${what} ${mm(d)} apart, at ${b.lo.map((v) => v.toFixed(3))}`);
+            nearest = Math.min(nearest, d);
+          }
+        };
+        const long = (list) => list.filter((b) => b.hi[1] - b.lo[1] > 1.9), { carDoor, hatch } = scene;
+        near('the cab’s front and the car door', boxes([scene.cab.front], [CarStainless]), boxes(carDoor));
+        // But not the strike, which a door shuts against.
+        near('the frame and the hoistway door', boxes([scene.walls], [Stainless]).filter((b) => b.hi[0] > -Entrance.Half + 0.001 || !kind.side), boxes(hatch, [Stainless, DoorPaint, Look.Paint.HeaderPaint, Zinc]));
+        if (scene.slow) for (const [a, b] of [carDoor, [...carDoor].reverse(), hatch, [...hatch].reverse()]) near('the two panels', long(boxes([a], [Stainless, CarStainless, DoorPaint])), boxes([b]).filter((q) => q.hi[2] - q.lo[2] < 0.1));
+      }, kind, fitting);
+    }
+    return `${mm(nearest)} at the nearest`;
+  });
+
+  for (const kind of kinds) test(`Shut, the doors leave nothing to see past them, from the car or from the landing (${kind.name})`, () => {
+    const H = Entrance.Half, Hd = Entrance.Height;
+    let looks = 0;
+    const gaps = [];
+    for (const fitting of fittings) {
+      show(kind, fitting);
+      const { x0, x1, z2 } = scene.cab.box, far = 0.21 + scene.behind;
+      const sides = [
+        { steel: boxes([scene.car], [CarStainless, Rubber]), at: far, eyes: [x0 + 0.12, 0, x1 - 0.12].flatMap((x) => [0.4, 1.1, 1.8].flatMap((y) => [far + 0.3, z2 - 0.2].map((z) => [x, y, z]))), past: 0.1 },
+        { steel: boxes([scene.walls, ...scene.hatch], [Stainless, DoorPaint, Rubber]), at: -0.04 - scene.behind, eyes: [-1, 0, 1].flatMap((x) => [0.4, 1.1, 1.8].flatMap((y) => [-1, -1.8].map((z) => [x, y, z]))), past: 0 },
+      ];
+      for (const { steel, at, eyes, past } of sides) for (const eye of eyes) for (let i = 0; i < 61; ++i) for (let j = 0; j < 41; ++j) {
+        // Through the opening, closest together at its sides and its top.
+        const v = (j + 0.41) / 41, x = H * Math.cos((Math.PI * (i + 0.37)) / 61), y = Hd - (Hd - 0.3) * v * v;
+        const to = [x, y, at], end = (past - eye[2]) / (at - eye[2]);
+        // Not those that only go down to the sill.
+        if (eye[1] + (y - eye[1]) * end < 0.02) continue;
+        ++looks;
+        const met = steel.some(({ lo, hi }) => {
+          let from = 0, until = end;
+          for (let k = 0; k < 3; ++k) {
+            const d = to[k] - eye[k], [a, b] = [(lo[k] - eye[k]) / d, (hi[k] - eye[k]) / d];
+            from = Math.max(from, Math.min(a, b));
+            until = Math.min(until, Math.max(a, b));
+          }
+          return from < until;
+        });
+        if (!met) gaps.push(`${fitting}: from ${eye.map((q) => q.toFixed(2))} there is a gap at ${to.map((q) => q.toFixed(3))}`);
       }
     }
+    check(!gaps.length, `${gaps.length} of ${looks}; ${gaps[0]}`);
+    return `${looks.toLocaleString('en-US')} looks`;
   });
 
   test('See-through, every wall of the cab is there and clear; otherwise they are solid, and open toward the eye', () => {

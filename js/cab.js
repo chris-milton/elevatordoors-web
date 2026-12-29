@@ -16,7 +16,14 @@ class Cab {
     return !kind.side ? [-1.02, 1.02] : kind.panels > 1 ? [-0.72, 1.02] : [-0.72, 1.55];
   }
 
-  constructor(car, kind, front) {
+  // How near the front comes to the car door's panels, and how thick the
+  // transom's lip is, which goes under their hangers.
+  static Clear = 0.0065;
+  static Lip = 0.008;
+
+  // The front stands at that depth, and the backs of the panels at theirs: from
+  // one x to another, how deep.
+  constructor(car, kind, front, panels) {
     const { box, disc, discAt, tube, plate, roundRect, Shape } = Shapes;
     const { Stainless, CarStainless, CarBracket, CarZinc, GrayPaint, Laminate, Carpet, Insulator, WhitePlastic, DialInk, Bright } = Look.Paint;
     const H = Entrance.Half, Hd = Entrance.Height, Hi = Cab.Height, depth = 1.36;
@@ -37,6 +44,13 @@ class Cab {
 
     // The front: a return to either side of the opening, and the transom.
     this.front.put(CarStainless, box(x0 - 0.03, 0, z0, -H, Hi, z1, 0.0015), box(H, 0, z0, x1 + 0.03, Hi, z1, 0.0015), box(-H, Hd, z0, H, Hi, z1, 0.0015));
+    // What closes the space between it and the panels: a lip back from the
+    // transom, and a leg from each return, but where side-opening doors have
+    // their strike.
+    const { Clear, Lip } = Cab, inner = z1 - 0.004;
+    for (const [a, b, back] of panels) this.front.put(CarStainless, box(a, Hd, back + Clear, b, Hd + Lip, inner));
+    const [, , back] = panels[panels.length - 1];
+    for (const way of kind.side ? [1] : [-1, 1]) this.front.put(CarStainless, box(way * H, 0, back + Clear, way * (H + 0.02), Hd + Lip, inner));
 
     // The car operating panel, on the return to the right: an indicator, the
     // floors' buttons, and below them the doors' and the alarm.
