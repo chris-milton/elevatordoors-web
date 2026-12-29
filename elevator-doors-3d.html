@@ -1881,6 +1881,8 @@ const Control = (() => {
           }
           break;
         case 'closing':
+          // Told to nudge with the doors on their way, it slows them there and then.
+          if (this.request === 'nudge') this.nudging = true;
           if (this.closeLimit) {
             this.enter('closed');
           } else if (this.request === 'open') {

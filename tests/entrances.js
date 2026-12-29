@@ -131,6 +131,28 @@ function EntranceTests(test, check) {
     check(doors.sim.doorsProved, 'they did not shut');
   });
 
+  test('Told to nudge with the doors already closing, they slow down for it, and nothing in the doorway turns them back', () => {
+    for (const operator of Mechanism.Operators) {
+      const doors = new Doors(), { control } = (doors.fit('center', 'gal', operator), doors), m = doors.mechanism;
+      doors.open(); doors.advance(6); doors.close();
+      for (let k = 0; k < 400 && !(control.state === 'closing' && m.car[0] < 0.85 * m.entrance.travel); ++k) doors.advance(0.01);
+      const before = Math.abs(m.carV[0]), { reversals } = control;
+      control.request = 'nudge';
+      doors.advance(1);
+      const after = Math.abs(m.carV[0]);
+      check(control.nudging && after > 0 && after < 0.75 * before, `${operator}: from ${before.toFixed(2)} m/s it went on at ${after.toFixed(2)}`);
+      // The light curtain only: nothing for the doors to push against.
+      control.configure({ ...control.settings, lightCurtain: true });
+      Object.defineProperty(m, 'obstructionIn', { get: () => true, set() {}, configurable: true });
+      doors.advance(1);
+      check(control.reversals === reversals && control.state === 'closing', `${operator}: the light curtain turned them back`);
+      delete m.obstructionIn;
+      m.obstructionIn = false;
+      doors.advance(12);
+      check(doors.sim.doorsProved, `${operator}: they did not shut`);
+    }
+  });
+
   test('A locked hoistway door of any kind can’t be pulled open; with the key it can, and the closer shuts it', () => {
     for (const kind of Entrance.all) {
       const doors = fitted(kind), m = doors.mechanism, { name } = kind;
