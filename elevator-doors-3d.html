@@ -2478,7 +2478,7 @@ const Shapes = (() => {
     alongY() { const f = ([x, y, z]) => [y, z, x]; return this.map(f, f); }
   }
 
-  // A box, its edges eased so they catch the light.
+  // A box, its edges eased so they catch the light, or sharp, which is far less to draw.
   function box(x0, y0, z0, x1, y1, z1, bevel = 0.0008) {
     const s = new Shape();
     const lo = [min(x0, x1), min(y0, y1), min(z0, z1)], hi = [max(x0, x1), max(y0, y1), max(z0, z1)];
@@ -2493,7 +2493,7 @@ const Shapes = (() => {
         n[axis] = up[axis] ? 1 : -1;
         s.vertex(...p, ...n);
       }
-      s.tri(at(c, 0), at(c, 1), at(c, 2));
+      if (b) s.tri(at(c, 0), at(c, 1), at(c, 2));
     }
     for (let axis = 0; axis < 3; ++axis) {
       const a = 1 << axis, u = 1 << ((axis + 1) % 3), v = 1 << ((axis + 2) % 3);
@@ -2501,7 +2501,7 @@ const Shapes = (() => {
       // The four edges along this axis, each between its other two faces.
       for (const c of [0, u, v, u | v]) {
         const f = (axis + 1) % 3, g = (axis + 2) % 3;
-        s.quad(at(c, f), at(c | a, f), at(c | a, g), at(c, g));
+        if (b) s.quad(at(c, f), at(c | a, f), at(c | a, g), at(c, g));
         const p = [c, c | a].map((k) => [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]]);
         s.lines.push(...p[0], ...p[1]);
       }
@@ -2802,6 +2802,20 @@ class Part {
   }
   at(x, y, z = 0, turn = 0) { this.local = Matrix.place(x, y, z, turn); return this; }
   stretch(from, to) { this.local = Matrix.between(from, to); return this; }
+  // Another just like it, on another part, of the same shapes: known says which part
+  // of the one is which of the other.
+  twin(parent, known = new Map()) {
+    const p = new Part(parent);
+    Object.assign(p, { shapes: this.shapes, local: this.local, visible: this.visible, airy: this.airy });
+    known.set(this, p);
+    for (const c of this.children) c.twin(p, known);
+    return p;
+  }
+  // The same shape in another material, which is then this part's alone.
+  repaint(from, to) {
+    this.shapes = new Map([...this.shapes].map(([m, shape]) => [m === from ? to : m, shape]));
+    return this;
+  }
 }
 
 const Renderer = (() => {
@@ -2816,7 +2830,7 @@ const Renderer = (() => {
       vPoint = p.xyz;
       vLocal = aPoint;
       vec3 x = uModel[0].xyz, y = uModel[1].xyz, z = uModel[2].xyz;
-      vNormal = mat3(cross(y, z), cross(z, x), cross(x, y)) * aNormal;
+      vNormal = mat3(cross(y, z), cross(z, x), cross(x, y)) * aNormal * (dot(x, cross(y, z)) < 0.0 ? -1.0 : 1.0);  // a likeness is lit from its outside too
       gl_Position = uView * p;
     }`;
 
@@ -2908,6 +2922,24 @@ const Renderer = (() => {
         a += 0.012 * noise(vec2(a * 5.0, vLocal.y * 1.6));
         float fine = smoothstep(0.7, 0.15, fwidth(a) * 420.0);
         albedo *= 0.72 + 0.3 * noise(vec2(a * 34.0, vLocal.y * 0.7)) + 0.2 * noise(vec2(a * 130.0, vLocal.y * 1.4)) + 0.16 * mix(0.5, noise(vec2(a * 420.0, vLocal.y * 5.0)), fine);
+      } else if (uPattern == 7) {
+        // Glazed block, its long joints broken, on whichever wall it is.
+        vec2 b = vec2(abs(n.z) > 0.5 ? vPoint.x : vPoint.z, vPoint.y) / vec2(0.4064, 0.2032);
+        // Measured before every other row is moved over, or the row's edge would seem a wide one.
+        float wide = 0.7 * max(fwidth(b.x) * 0.4064, fwidth(b.y) * 0.2032), edge = 0.0035;
+        b.x += 0.5 * mod(floor(b.y), 2.0);
+        vec2 t = abs(fract(b) - 0.5) * vec2(0.4064, 0.2032);
+        float joint = smoothstep(0.2032 - edge + wide, 0.2032 - edge - wide, t.x) * smoothstep(0.1016 - edge + wide, 0.1016 - edge - wide, t.y);
+        joint = mix(joint, 0.95, clamp(wide * 90.0 - 0.6, 0.0, 1.0));
+        bool side = abs(n.y) < 0.5;
+        albedo *= side ? mix(vec3(0.5, 0.52, 0.55), vec3(0.9 + 0.16 * hash(floor(b))), joint) : vec3(0.7);
+        rough = side ? mix(0.8, rough, joint) : 0.8;
+      } else if (uPattern == 8) {
+        // Terrazzo: chips, light and dark, in a buff ground.
+        vec2 q = abs(n.y) > 0.5 ? vPoint.xz : vPoint.xy + vPoint.z;
+        float far = clamp(length(fwidth(q)) * 70.0, 0.0, 1.0);
+        float chips = noise(q * 120.0) * 0.6 + noise(q * 61.0 + 7.0) * 0.55;
+        albedo *= mix(0.92 + 0.35 * smoothstep(0.62, 0.72, chips) - 0.5 * smoothstep(0.40, 0.30, chips), 0.95, far);
       }
 
       // An edge eased within a pixel or so shines no more sharply than a
@@ -2969,16 +3001,14 @@ const Renderer = (() => {
     void main() {}`;
 
   // How far away what is under the pointer is, in four bytes.
-  // As far as the pointer can pick a point out.
-  const Reach = 64;
-  const Range = `#version 300 es
+  const Range = (reach) => `#version 300 es
     precision highp float;
     in vec3 vPoint, vLocal;
     centroid in vec3 vNormal;
     uniform vec3 uEye;
     out vec4 color;
     void main() {
-      float d = clamp(length(vPoint - uEye) / ${Reach}.0, 0.0, 0.999999);
+      float d = clamp(length(vPoint - uEye) / ${reach.toFixed(1)}, 0.0, 0.999999);
       vec4 p = fract(d * vec4(1.0, 255.0, 65025.0, 16581375.0));
       color = p - p.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
     }`;
@@ -3011,6 +3041,8 @@ const Renderer = (() => {
 
   return class Renderer {
     static FieldOfView = (30 * Math.PI) / 180;
+    // How far off the pointer can pick a point out. A taller building sets its own.
+    static Reach = 64;
     // What there is to light: its middle, how far the shadows reach from there
     // and through it, how far back the whole of it is seen from, and how far
     // it goes on behind what is looked at. A bigger scene sets its own room.
@@ -3055,7 +3087,7 @@ const Renderer = (() => {
       this.shadowMap = null;
       this.phantom = program(Vertex, Phantom);
       this.shade = program(Vertex, Shade);
-      this.range = program(Vertex, Range);
+      this.range = program(Vertex, Range((this.reach = Renderer.Reach)));
       this.line = program(Vertex, Line);
       this.backdrop = program(...Backdrop);
       this.meshes = new WeakMap();
@@ -3134,7 +3166,7 @@ const Renderer = (() => {
         for (const [material, shape] of part.shapes) {
           const item = { material, shape, world: part.world, airy };
           if (material.ink) ink.push(item);
-          else if (material.phantom && phantom) ghost.push(item);
+          else if (material.clear || (material.phantom && phantom)) ghost.push(item);
           else solid.push(item);
         }
         for (const child of part.children) visit(child, part.world, airy);
@@ -3247,7 +3279,7 @@ const Renderer = (() => {
       gl.uniform3fv(p.u.uEye, camera.eye);
       gl.uniform3fv(p.u.uSun, Sun);
       gl.uniform1f(p.u.uAlpha, 0.1 * faint);
-      this.drawAll(p, near(ghost).reverse(), (m) => gl.uniform3fv(p.u.uColor, m.color));
+      this.drawAll(p, near(ghost).reverse(), (m) => { gl.uniform3fv(p.u.uColor, m.color); gl.uniform1f(p.u.uAlpha, m.clear || 0.1 * faint); });
       gl.useProgram(this.line.p);
       gl.uniformMatrix4fv(this.line.u.uView, false, view);
       for (const item of [...ghost, ...ink]) {
@@ -3287,7 +3319,7 @@ const Renderer = (() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindVertexArray(null);
       if (b[0] === 255 && b[1] === 255) return null;
-      const away = Reach * (b[0] / 255 + b[1] / 255 / 255 + b[2] / 255 / 65025 + b[3] / 255 / 16581375);
+      const away = this.reach * (b[0] / 255 + b[1] / 255 / 255 + b[2] / 255 / 65025 + b[3] / 255 / 16581375);
       return this.ray(camera, x, y).map((d, i) => camera.eye[i] + away * d);
     }
 

@@ -1,27 +1,14 @@
 """Puts the page together as one file, elevator-doors-3d.html, which opens from
-disk with nothing beside it. Run it again after changing index.html, css or js.
+disk with nothing beside it. Run it again after changing index.html, css, js or
+core.
 """
-import re
 import sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-page = (root / "index.html").read_text(encoding="utf-8")
+if not (root / "core" / "bin").is_dir():
+    sys.exit("core is empty: run git submodule update --init first")
+sys.path.insert(0, str(root / "core" / "bin"))
+from onefile import build
 
-
-def inline(tag, name):
-    text = (root / name).read_text(encoding="utf-8")
-    # The file would end early at a closing tag inside it.
-    if re.search(rf"</{tag}|<!--", text, re.I):
-        sys.exit(f"{name} has a closing {tag} tag or a comment mark in it")
-    return f"<{tag}>\n{text.rstrip()}\n</{tag}>"
-
-
-page, styles = re.subn(r'<link rel="stylesheet" href="([^"]+)">', lambda m: inline("style", m[1]), page)
-page, scripts = re.subn(r'<script src="([^"]+)"></script>', lambda m: inline("script", m[1]), page)
-if not styles or not scripts:
-    sys.exit("index.html was not as expected")
-
-out = root / "elevator-doors-3d.html"
-out.write_text(page, encoding="utf-8", newline="\n")
-print(f"{out.name}  {out.stat().st_size / 1024:.0f} KB, {styles} stylesheet and {scripts} scripts")
+build(root, "elevator-doors-3d.html")

@@ -93,20 +93,19 @@ It is no guide to adjusting a real door.
 | `js/blocks.js` | The E5A's blocks and the fixed vane |
 | `js/nxt.js`, `beltcontrol.js` | The MONXT's belt, clutch and car door interlock, and its board |
 | `js/mechanism.js`, `control.js`, `simulation.js`, `doors.js` | The rest of the physics, the control board, a cycle's measurements, and what the page asks of them |
-| `js/shapes.js` | Plates, turned parts, springs and bolts, as triangles |
-| `js/renderer.js` | Drawing them with WebGL 2: metals and paint, one lamp's shadows, see-through parts |
 | `js/look.js` | What the drawing is made of: metals, paints, lamps, and small parts used over and over |
 | `js/operator.js` | The MOVFR |
 | `js/monxt.js` | The MONXT, its clutch and its interlocks |
 | `js/cab.js` | The cab |
 | `js/scene.js` | The entrance, part by part, and its pose |
-| `js/camera.js`, `labels.js`, `frames.js`, `app.js` | The view, the labels, when it is drawn, and the page |
+| `js/app.js` | The page |
+| `core/js` | What draws it, turns the view and puts up the labels: [elevator-core](https://github.com/chris-milton/elevator-core), a submodule |
 
-It uses no libraries. Nothing before `camera.js` in that list knows about the page, so another app can use the doors as they are: `new Doors()` runs them, and `new Scene(Entrance.two)` draws them.
+It uses no libraries. Nothing before `app.js` in that list knows about the page, so another app can use the doors as they are: `new Doors()` runs them, and `new Scene(Entrance.two)` draws them. Clone it with `git clone --recurse-submodules https://github.com/chris-milton/elevatordoors-web.git`.
 
 ## Tests
 
-`python bin/serve.py`, then open <http://localhost:8137/tests/index.html>.
+`python core/bin/serve.py`, then open <http://localhost:8138/tests/index.html>.
 
 They hold the clutch to its manual: the timing of its parts opening and closing, its cam's setting, and its zone lock at a landing, away from one, and lifted by hand. They hold the E5A to its order, its hook to its keeper, and the hoistway door to its vane. They hold the MONXT to the order in which it unlocks and locks both doors, to staying shut away from a landing, and to going on again after the power, a hand or the car leaving has caught it at any moment. They run every kind of doors, and hold each to the code's closing energy and force, and the operator to its manual's arm lengths and cam settings. Then they measure the drawing itself through whole cycles: that the vanes meet the rollers where the physics has them, that the cam rolls on its roller, that the beak and zone lock catch and clear, that the operator's crank, links, arms and chain stay joined, and that the car can pass a landing. `?part=2/4` runs the second quarter of them, so several pages can share the work.
 

@@ -1,20 +1,7 @@
 'use strict';
 
 {
-  const results = [];
-  // All of them, or every so many, so that several pages can share the work.
-  const [, part = 1, parts = 1] = (new URLSearchParams(location.search).get('part') || '').match(/^(\d+)\/(\d+)$/) || [];
-  let count = 0;
-  const test = (name, body) => {
-    if (count++ % parts !== part - 1) return;
-    try {
-      const note = body();
-      results.push({ name, ok: true, note: note || '' });
-    } catch (error) {
-      results.push({ name, ok: false, note: error.message });
-    }
-  };
-  const check = (ok, message) => { if (!ok) throw new Error(message); };
+  const { test, check, show } = Kit;
   const inches = 39.3701;
 
   // The page's own logic.
@@ -54,14 +41,7 @@
   MonxtTests(test, check);
   EntranceTests(test, check);
   ShapeTests(test, check);
-  FrameTests(test, check);
+  FrameTests({ test, check });
 
-  const failed = results.filter((r) => !r.ok).length;
-  document.getElementById('summary').textContent = failed ? `${failed} of ${results.length} failed` : `All ${results.length} passed`;
-  document.getElementById('results').append(...results.map((r) => {
-    const li = document.createElement('li');
-    li.className = r.ok ? 'pass' : 'fail';
-    li.textContent = `${r.ok ? '✓' : '✗'} ${r.name}${r.note ? ': ' + r.note : ''}`;
-    return li;
-  }));
+  show();
 }
