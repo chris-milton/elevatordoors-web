@@ -33,6 +33,8 @@
   const asked = new URLSearchParams(location.search);
 
   const doors = new Doors();
+  // Its closer is as strong as it happens to be, and what it is adjusted to goes by that.
+  if (asked.get('closers') !== 'alike') doors.mechanism.hangCloser(Closers.share(Closers.draw(asked.get('closers'))));
   const show = { labels: kept.get('labels', true), phantom: kept.get('phantom', true), cab: kept.get('cab', true), walls: true, shadows: kept.get('shadows', true) };
   const frames = new Frames(tick);
   // Drawn as sharply as the screen shows, until that proves too much.
@@ -65,7 +67,10 @@
   const scenes = new Map();
   const setScene = () => {
     const { entrance, interlock, operator } = doors.mechanism, name = `${entrance.key} ${interlock}`, was = scene;
-    if (!scenes.has(name)) scenes.set(name, new Scene(entrance, interlock, operator));
+    if (!scenes.has(name)) {
+      scenes.set(name, new Scene(entrance, interlock, operator));
+      scenes.get(name).nameFloor('1', true);
+    }
     scene = scenes.get(name);
     return scene !== was;
   };
@@ -521,7 +526,7 @@
       return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
     };
     const landing = camera.eye[2] < -0.3;
-    const labels = show.labels ? scene.labels(doors, { close: camera.distance < 1.6, landing, above: camera.now.rise > 0.7, walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > Scene.CarDoorFace }) : [];
+    const labels = show.labels ? scene.labels(doors, { close: camera.distance < 1.6, landing, above: camera.now.rise > 0.7, aside: camera.eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > Scene.CarDoorFace }) : [];
     drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
     $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole entrance'
                                           : 'Drag to turn it · scroll to zoom in on a part · D cycles the doors · F1 for the keys';

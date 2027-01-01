@@ -10,7 +10,7 @@ function ShapeTests(test, check) {
   const fit = (what) => (what === 'monxt' ? ['gal', 'monxt'] : [what, 'movfr']), fittings = [...Mechanism.Interlocks, 'monxt'];
   const use = (kind, interlock = 'gal') => {
     const name = `${kind.key} ${interlock}`;
-    if (!built.has(name)) built.set(name, new Scene(kind, ...fit(interlock)));
+    if (!built.has(name)) { built.set(name, new Scene(kind, ...fit(interlock))); built.get(name).nameFloor('1', true); }
     return (scene = built.get(name));
   };
   const { Rubber, VanePaint, Bright, Zinc, Copper, Insulator, Olive, Nylon, StopRed } = Look.Paint;
@@ -116,6 +116,36 @@ function ShapeTests(test, check) {
       }
     check(!leaks.length, leaks.join('; '));
     return `${solids} solids, ${triangles.toLocaleString('en-US')} triangles`;
+  });
+
+  test('A heavier closer has a longer weight, which hangs in its channel however far the door is open', () => {
+    for (const kind of kinds) {
+      const doors = show(kind), m = doors.mechanism, lengths = [];
+      for (const share of [Closers.Weakest, 1, Closers.Strongest]) for (const open of [0, kind.bumper]) {
+        m.hangCloser(share);
+        m.hatch[0] = open;
+        scene.pose(doors);
+        const [, down, , , , , , , , , , , , top] = scene.weight.local, { Half: H, Height } = Entrance;
+        lengths.push(-down);
+        check(top < Height + 0.12 && top + down > Height - 0.439 - kind.bumper, `${kind.name}, ${share}: from ${top} to ${top + down}`);
+      }
+      check([[0, Closers.Weakest], [2, 1], [4, Closers.Strongest]].every(([k, share]) => Math.abs(lengths[k] - 0.2 * share) < 1e-9), `${kind.name}: ${lengths}`);
+    }
+  });
+
+  test('Each jamb has its braille plate flat on it, within its edges and clear of every kind of door', () => {
+    const { Half: H } = Entrance;
+    for (const kind of kinds) {
+      show(kind);
+      const plates = corners(scene.walls, [JambPlate.Face, JambPlate.Raised]), doors = scene.hatch.flatMap((panel) => corners(panel, null, true));
+      for (const way of [-1, 1]) {
+        const mine = plates.filter(([x]) => x * way > 0), across = mine.map(([x, ...rest]) => [x * way, ...rest]);
+        check(mine.length && Math.abs(most(across, 0) - H) < 1e-6 && least(across, 0) > H - 0.004, `${kind.key}: from ${mm(least(across, 0))} to ${mm(most(across, 0))} of ${mm(H)}`);
+      }
+      // The frame's own edges, and the panel that runs nearest the landing.
+      check(least(plates, 2) > -0.27 - scene.behind + 0.02 && most(plates, 2) < -0.05 - scene.behind - 0.02, `${kind.key}: over the jamb's edge`);
+      check(most(plates, 2) < least(doors, 2) - 0.02, `${kind.key}: ${mm(least(doors, 2) - most(plates, 2))} from the doors`);
+    }
   });
 
   test('The car passes a landing: rollers short of its sill, vanes short of the landing’s', () => {

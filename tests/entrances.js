@@ -170,6 +170,52 @@ function EntranceTests(test, check) {
     }
   });
 
+  // A hoistway door with the car away, let go of so far open and standing still, and how long its
+  // closer takes to shut and lock it.
+  const Still = { on: false, frequency: 0, torqueLimit: 0 };
+  const alone = (m, open, rates) => {
+    const pin = () => rates.forEach((rate, i) => { m.hatch[i] = open * rate; m.hatchV[i] = 0; });
+    m.reset();
+    m.z = m.zTarget = 0.3;
+    for (const [key, steps] of [[true, 3000], [false, 3000]]) { m.key = key; for (let k = 0; k < steps; ++k) { pin(); m.step(1e-4, Still); } }
+    let t = 0;
+    for (; t < 9 && !(m.doorLock && m.hatchContact && m.hatch[0] < 0.001); t += 1e-4) m.step(1e-4, Still);
+    return t;
+  };
+  const Ajar = [0.002, 0.005, 0.01, 0.03];
+  for (const kind of Entrance.all)
+    test(`${kind.name}: with the weakest closer and with the strongest it runs as it should, and the closer alone shuts and locks it from anywhere`, () => {
+      const times = [];
+      for (const share of [Closers.Weakest, Closers.Strongest])
+        for (const [interlock, operator] of [['gal', 'movfr'], ['e5a', 'movfr'], ['gal', 'monxt']]) {
+          const doors = new Doors(), m = doors.mechanism, what = `${operator}, ${interlock}, ${share}`;
+          doors.fit(kind.key, interlock, operator);
+          m.hangCloser(share);
+          doors.cycle();
+          let widest = 0;
+          for (let t = 0; t < 16 && doors.running; t += 0.02) { doors.frame(0.02); widest = Math.max(widest, m.hatch[0]); }
+          check(doors.sim.doorsProved && !doors.running && widest > 0.97 * m.entrance.bumper, `${what}: it opened to ${(widest * Inches).toFixed(1)} in., and did not finish locked`);
+          check(doors.control.stalls === 0 && doors.control.reversals === 0, `${what}: it stalled or turned back`);
+          for (const open of [...Ajar, kind.bumper - 0.005]) {
+            const t = alone(m, open, [1, kind.panels > 1 ? 1 / kind.ratio : 0]);
+            check(t < 9, `${what}: let go ${(open * Inches).toFixed(2)} in. open it stayed at ${(m.hatch[0] * Inches).toFixed(2)}`);
+            if (open > 0.1) times.push(t);
+          }
+        }
+      check(times[0] > 1.5 * times[3], `no slower with the weakest: ${times}`);
+      return `from wide open in ${times[0].toFixed(1)} s or ${times[3].toFixed(1)}`;
+    });
+
+  test('Its own closer stays when it is adjusted, hung otherwise or reset', () => {
+    const doors = new Doors(), m = doors.mechanism, { closerMass } = m;
+    m.hangCloser(1.3);
+    doors.set('closer', 2);
+    check(Math.abs(m.closerMass / closerMass - 2.6) < 1e-9, `${m.closerMass / closerMass}`);
+    doors.fit('two', 'e5a');
+    doors.reset();
+    check(Math.abs(m.closerMass / closerMass - 1.3) < 1e-9, `${m.closerMass / closerMass} after a reset`);
+  });
+
   test('Hanging other doors keeps what was adjusted, and brings the rest of its own', () => {
     const doors = new Doors();
     doors.set('nudging', 12);

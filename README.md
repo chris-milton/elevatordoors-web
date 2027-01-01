@@ -31,6 +31,7 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
   - Center opening: two panels parting from the middle.
   - Single slide: one wide panel, shutting against a strike jamb.
   - Two-speed: a fast panel, and a slow one behind it that a relating cable takes along at half the speed.
+  - Both jambs have a plate with the floor, raised and in braille, and the star of a main landing, sized and placed by the [2010 ADA Standards](https://www.access-board.gov/ada/chapter/ch04/#407-2-3-hoistway-signs).
 - **The GAL MOVFR operator:**
   - The motor turns the intermediate shaft by V-belt, and that turns the drive pulley by roller chain, each 6 to 1.
   - A crank across the drive pulley's face swings a drive arm through a connecting link. Center-opening doors have an arm for each panel, on either end of the crank. Side-opening doors have one long arm on a stand.
@@ -58,7 +59,8 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
   - Away from a landing there is no roller to push the vane back, so the car door's keeper stays down. The car door is locked, and there is no zone lock.
   - Spread, the lever is on dead center and a locking arm holds it there. Closing, an angle on the header pushes that arm over in the last 3/8 in., and the belt goes on to fold the clutch and drop both keepers.
   - On center-opening doors each interlock has a rocker too. The clutch's keeper pushes it up behind a fixed keeper on the other panel, so both panels are locked. On the car door each panel hangs from the belt by a lever of its own.
-- **The rest:** the closer weight, the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.
+- **The closer weight,** drawn by chance each time the page is opened, from 0.7 to 1.5 times its usual 9.9 lb, as no two in a real building are alike. The weakest still shuts and locks the door by itself from anywhere. It can be made heavier or lighter, and **Reset** goes back to what was drawn.
+- **The rest:** the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.
 
 Two adjustments are the GAL clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track. The E5A has two others: where the vane is bolted along the car door, and the opening block's stop bolt. With the bolt too far out the hook can't lift clear, and the doors stall. The MONXT has its release roller's stop screw. Farther out, more of the clutch's movement goes to the hoistway door's keeper and less to the car door's. Too far either way and one of them stays locked.
 
@@ -111,7 +113,7 @@ They hold the clutch to its manual: the timing of its parts opening and closing,
 
 ## Links
 
-The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two), `interlock` (gal, e5a), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
+The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two), `interlock` (gal, e5a), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `closers` (0 to 0.99, for the same closer weight each time, or `alike` for the usual one), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
 
 ## License
 

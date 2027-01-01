@@ -182,6 +182,9 @@ const Scene = (() => {
       floor.put(GrayPaint, box(s0, -0.2, -0.076 - back, s1, -0.036, -0.07 - back), box(s0, -0.2, -0.07 - back, s1, -0.194, -0.02));
     }
 
+    // Which floor it is, on a plate on either jamb.
+    nameFloor(text, main = false) { this.jambs = JambPlate.put(this.walls, text, { half: H, z: -0.158, main }); }
+
     // The hoistway door: its header and track, the panels on their hangers,
     // the relating cable that drives the one without the interlock, and the
     // closer.
@@ -206,15 +209,15 @@ const Scene = (() => {
       }
 
       // The closer: a sash weight in an open channel at the end of the
-      // header, on a cable over a sheave to the leading panel.
-      const sheaveY = Hd + 0.12, cz = -0.02, foot = Hd - 0.319 - kind.bumper;
+      // header, on a cable over a sheave to the leading panel. It is as long as it is heavy.
+      const sheaveY = Hd + 0.12, cz = -0.02, foot = Hd - 0.439 - kind.bumper;
       header.put(HeaderPaint, box(CloserX - 0.03, Hd + 0.08, -0.05, CloserX + 0.055, sheaveY + 0.03, -0.044));
       header.put(Zinc, box(CloserX + 0.002, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, -0.044), box(CloserX + 0.002, foot, -0.046, CloserX + 0.004, sheaveY - 0.03, 0.004),
                  box(CloserX + 0.044, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, 0.004), box(CloserX + 0.002, foot - 0.002, -0.046, CloserX + 0.046, foot, 0.004));
       header.put(Nylon, at(sheave(CloserSheave, cz), CloserX, sheaveY));
       header.put(Zinc, bolt(CloserX, sheaveY, cz + 0.006, 0.006), discAt(CloserX, sheaveY, 0.005, -0.046, cz));
       this.weight = new Part(header);
-      this.weight.put(GrayPaint, at(disc(0.0155, 0, 0.2, { bevel: 0.003 }).alongY(), CloserX + CloserSheave, -0.2, cz));
+      this.weight.put(GrayPaint, disc(0.0155, 0, 0.2, { bevel: 0.003 }).map(([x, y, l]) => [x, y, l / 0.2]).alongX().move(0, 0, cz));
       this.weightCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
       this.closerCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
 
@@ -775,7 +778,7 @@ const Scene = (() => {
       this.hatch[0].at(S + xh, 0);
       this.hatch[1]?.at(other(m.hatch[1]), 0);
       const weightTop = Hd - 0.079 - kind.bumper + xh, sheaveY = Hd + 0.12;
-      this.weight.at(0, weightTop);
+      this.weight.stretch([CloserX + CloserSheave, weightTop, 0], [CloserX + CloserSheave, weightTop - clamp((0.2 * m.closerMass) / Mechanism.CloserMass, 0.02, 0.33)]);
       this.weightCable.stretch([CloserX + CloserSheave, sheaveY, 0], [CloserX + CloserSheave, weightTop]);
       this.closerCable.stretch([S + xh + PW - 0.03, sheaveY + CloserSheave, 0], [CloserX, sheaveY + CloserSheave]);
       this.key.at(...this.keyAt, 0, m.key ? -0.7 : 0);
@@ -901,7 +904,7 @@ const Scene = (() => {
     // The parts' names and where each stands: from afar the assemblies,
     // close up their parts, and from the landing what shows there. Hidden is
     // whether the car door, solid, stands before the clutch.
-    labels(doors, { close, landing, above, walls, hidden, cab }) {
+    labels(doors, { close, landing, above, aside, walls, hidden, cab }) {
       const { HubX, RollerY, LockX, PickupX, LinkX, BeakPivotX, KeeperFace, LockBox, LockPivot, CamRollerX } = this.places;
       const m = doors.mechanism, z = m.z, { kind, strike: S, slow, behind } = this, PW = kind.width, xh = S + m.hatch[0], xc = S + m.car[0];
       const out = [];
@@ -916,6 +919,7 @@ const Scene = (() => {
         add('hall lantern', 0.1, Hd + 0.27, -0.276 - behind);
         add('call button', this.callAt, 1.05, -0.276 - behind);
         add('landing sill', 0.35, 0, -0.09 - behind);
+        if (this.jambs) { const [x, y, depth] = this.jambs[aside < 0 ? 1 : 0]; add('braille plate', x, y, depth - behind); }
         return out;
       }
       const fromCar = !landing && !above, k = m.clutch, { arm } = this;

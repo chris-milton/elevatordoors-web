@@ -97,6 +97,7 @@ const Mechanism = (() => {
     static Reduction = 36.0;
     static MotorPoles = 6;
     static RatedTorque = 3.12;
+    static CloserMass = CloserMass;
     static RatedCurrent = 2.2;
 
     // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt.
@@ -172,6 +173,7 @@ const Mechanism = (() => {
     constructor() {
       this.time = 0;
       this.settings = Mechanism.defaults();
+      this.closerShare = 1;
       this.fit('center');
     }
 
@@ -211,11 +213,17 @@ const Mechanism = (() => {
     // How much of its travel the operator has gone, for its cams or encoder.
     get operatorShare() { return this.belt ? this.belt.share : this.crankFraction; }
 
+    // This door's own closer: so strong, as a share of what it was designed to be.
+    hangCloser(share) {
+      this.closerShare = share;
+      this.configure(this.settings);
+    }
+
     configure(settings) {
       this.settings = { ...settings };
       this.carMass = this.entrance.carPanel * Math.max(0.2, settings.carWeight);
       this.hatchMass = this.entrance.hatchPanel * Math.max(0.2, settings.hatchWeight);
-      this.closerMass = CloserMass * Math.max(0, settings.closer);
+      this.closerMass = this.closerShare * CloserMass * Math.max(0, settings.closer);
       this.clutch.setTiming(settings);
       // How far the lock release roller, or what does its work, goes to its stop.
       this.lockStroke = this.latch.stroke + (this.belt ? settings.rollerStop : 0);
