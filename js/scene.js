@@ -696,7 +696,7 @@ const Scene = (() => {
         if (way < 0) for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
         return s;
       };
-      const y0 = Hd - 0.18, y1 = Hd - 0.012, ear = 0.017, top = half + taper, end = 0.4 * (x1 - mid);
+      const y0 = BlockY - half + 0.028, y1 = Hd - 0.012, ear = 0.017, top = half + taper, end = 0.4 * (x1 - mid);
       const vane = (this.vane = new Part(door).at(0, BlockY));
       vane.put(Stainless, prism(channel, -half, half, { bevel: 0.0003 }), lead(1), lead(-1),
                plate([[x0 - ear, y0 - BlockY + 0.004], [x1 + ear, y0 - BlockY + 0.004], [x1 + ear, y1 - BlockY - 0.012], [x1, y1 - BlockY], [x1, half], [mid + end, top], [mid - end, top], [x0, half], [x0, y1 - BlockY], [x0 - ear, y1 - BlockY - 0.012]], web, back));

@@ -54,11 +54,12 @@ const DriveBlocks = (() => {
     static CloseGap = 0.688 * Inch;
     static VaneOut = Blocks.OpenFace - Blocks.OpenGap;
     static VaneIn = Blocks.CloseFace + Blocks.CloseGap;
-    static VaneHalf = 6 * Inch;
+    // Two feet long, so that it still works the doors with the car a good way off level.
+    static VaneHalf = 12 * Inch;
     static VaneTip = 0.032;
     static VaneRound = 0.003;
     // How far off level the car may stand with the vane still full on both.
-    static Zone = 5.5 * Inch;
+    static Zone = Blocks.VaneHalf - 0.5 * Inch;
 
     // A block's tail comes down on its stop bolt, so far out from its pin.
     static TailUnder = 0.009;

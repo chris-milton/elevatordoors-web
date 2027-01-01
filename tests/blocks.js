@@ -121,19 +121,34 @@ function BlockTests(test, check) {
 
   test('Away from the landing the vane is clear of the blocks: the car door opens alone, and all is well again back at the floor', () => {
     const doors = fitted(), m = doors.mechanism;
-    doors.moveCar(16);
-    doors.advance(4);
-    check(!m.inZone, 'eight inches up it is still in the zone');
+    doors.moveCar(24);
+    doors.advance(7);
+    check(!m.inZone, 'near a foot up it is still in the zone');
     doors.open();
     doors.advance(4);
     check(m.car[0] * Inches > 20 && m.hatch[0] < 0.001 && m.doorLock, 'the hoistway door did not stay shut and locked');
     doors.close();
     doors.advance(6);
     doors.levelCar();
-    doors.advance(4);
+    doors.advance(7);
     doors.open();
     doors.advance(5);
     check(m.hatch[0] * Inches > 20, 'back at the floor it does not open the hoistway door');
+  });
+
+  test('A long way off level, above the landing or below, the vane still opens the hoistway door, and shuts and locks it', () => {
+    for (const steps of [20, -20]) {
+      const doors = fitted(), m = doors.mechanism;
+      doors.moveCar(steps);
+      doors.advance(6);
+      check(m.inZone && Math.abs(m.z * Inches) > 9.9, `${inch(m.z)} in. off it is out of the zone`);
+      doors.open();
+      doors.advance(5);
+      check(m.hatch[0] * Inches > 20, `${inch(m.z)} in. off the hoistway door is ${inch(m.hatch[0])} in. open`);
+      doors.close();
+      doors.advance(6);
+      check(doors.sim.doorsProved && m.doorLock, `${inch(m.z)} in. off it does not shut and lock`);
+    }
   });
 
   // Half way open, the blocks can't jump onto a vane that comes up beside them.
