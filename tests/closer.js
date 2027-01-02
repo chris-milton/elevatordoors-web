@@ -37,7 +37,7 @@ function CloserTests(test, check) {
 
   // ---- As it is drawn. ----
 
-  const scenes = new Map(), fits = { gal: ['gal', 'movfr'], e5a: ['e5a', 'movfr'], block: ['block', 'movfr'], monxt: ['gal', 'monxt'] };
+  const scenes = new Map(), fits = { gal: ['gal', 'movfr'], e5a: ['e5a', 'movfr'], block: ['block', 'movfr'], monxt: ['gal', 'monxt'], master: ['block', 'master'] };
   const drawn = (kind, fit) => {
     const name = `${kind.key} ${fit}`;
     if (!scenes.has(name)) { const scene = new Scene(kind, ...fits[fit]); scene.nameFloor('1', true); scenes.set(name, scene); }

@@ -115,7 +115,7 @@ const Scene = (() => {
       // The MONXT comes with its own clutch and interlocks.
       this.belt = operator === 'monxt';
       this.gal = interlock === 'gal' && !this.belt;
-      const solid = interlock === 'block' && !this.belt;
+      const solid = (this.solid = interlock === 'block' && !this.belt);
       this.root = new Part();
       this.lamps = {};
       const mechanism = new Mechanism();
@@ -227,7 +227,7 @@ const Scene = (() => {
         for (const x of [0.09, PW - 0.09]) door.put(Nylon, box(along(x - 0.03), -0.012, -0.0205, along(x + 0.03), 0.01, -0.0115));
         // The leading panel's inner one stands farther out, clear of the lock
         // box, or of the E5A, or behind the MONXT's roller release.
-        for (const from of [i ? 0.16 : this.belt ? 0.225 : this.gal ? 0.2 : 0.262, PW - 0.13]) {
+        for (const from of [i ? (this.solid ? 0.175 : 0.16) : this.belt ? 0.225 : this.gal ? 0.2 : this.solid ? BlockParts.Hanger : 0.262, PW - 0.13]) {
           const x = along(from), part = new Part(door);
           part.put(HeaderPaint, hanger(x, Hd - 0.035, HatchRail + WheelRadius + 0.034, 0.0002, 0.0052));
           part.put(Nylon, at(wheel(WheelRadius - 0.004, -0.033, -0.015), x, HatchRail + WheelRadius - 0.004));
@@ -697,7 +697,7 @@ const Scene = (() => {
     // The operator on the car's header, and the links from its arms to the
     // panels without a clutch.
     buildOperator(mechanism) {
-      this.movfr = new Movfr(this.car, this.kind, mechanism, Control.camsFor(mechanism));
+      this.operator = mechanism.operator === 'master' ? new MasterParts(this.car, this.kind, mechanism) : new Movfr(this.car, this.kind, mechanism, Control.camsFor(mechanism));
       this.doorLinks = mechanism.arms.map((arm, i) => (i || !this.gal ? { arm, i, link: Movfr.buildDoorLink(this.carDoor[i], arm, i ? -1 : 1) } : null)).filter(Boolean);
     }
 
@@ -807,9 +807,9 @@ const Scene = (() => {
       this.pushArrow.at(S + xc + 0.06, z + 1.25, 0.19);
     }
 
-    // The MOVFR, and its links to the panels without a clutch.
+    // The operator, and its links to the panels without a clutch.
     poseOperator(m, c, power) {
-      this.movfr.pose(m, c, power);
+      this.operator.pose(m, c, power);
       for (const { arm, i, link } of this.doorLinks) {
         arm.turn(m.psi);
         const way = i ? -1 : 1, dx = arm.pivot[0] - arm.lower * cos(arm.lean) - arm.hubAt - m.car[i], dy = arm.pivot[1] - arm.lower * sin(arm.lean) + arm.hubDown;
@@ -906,7 +906,7 @@ const Scene = (() => {
       const fromCar = !landing && !above, k = m.clutch, { arm } = this;
       if (this.belt) this.monxt.labels(add, m, { close, fromCar, hidden });
       if (!close) {
-        this.movfr?.labels(add, m, { close, fromCar });
+        this.operator?.labels(add, m, { close, fromCar });
         this.closer.labels(add, m.hatch[0], m.hatch[1], m.closerGuide, { close: false });
         if (slow) {
           add('car door, fast panel', xc + 0.08, 0.62 + z, 0.157, 'car');
@@ -923,7 +923,7 @@ const Scene = (() => {
       }
       if (this.belt) return out;
       if (this.block) {
-        if (close) this.movfr.labels(add, m, { close, fromCar });
+        if (close) this.operator.labels(add, m, { close, fromCar });
         this.block.labels(add, m, { close, hidden });
         return out;
       }
@@ -941,7 +941,7 @@ const Scene = (() => {
         add('release rollers', xh + PickupX + 0.03, RollerY - 0.03, 0.004);
         return out;
       }
-      this.movfr.labels(add, m, { close, fromCar });
+      this.operator.labels(add, m, { close, fromCar });
       if (!hidden) {
         const pin = [hub + C.PinAt, Z.base - C.PinOut], c = cos(k.swing), s = sin(k.swing);
         add('sensing vane', hub + BarX + k.sensingOut, level - 5.3 * In - C.hangDrop(k.hang), Z.vaneTip);
@@ -975,7 +975,7 @@ const Scene = (() => {
     // The E5A's names, for whoever sees them.
     blockLabels(out, add, m, { close, fromCar, hidden }) {
       const { strike: S } = this, xh = S + m.hatch[0], xc = S + m.car[0], z = m.z, b = E5.box, [open, shut] = m.clutch.turn;
-      if (close) this.movfr.labels(add, m, { close, fromCar });
+      if (close) this.operator.labels(add, m, { close, fromCar });
       if (!hidden || !close) add(close ? 'fixed vane' : 'vane', xc + B.VaneOut - 0.004, BlockY + z + (close ? -0.13 : 0.12), B.VaneTip + 0.004);
       if (!close) {
         add('interlock', xh + B.Bolt[0] - 0.05, BlockY + 0.085, E5.lock[1]);

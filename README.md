@@ -1,6 +1,6 @@
 # Elevator Doors 3D
 
-A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors; a GAL MOVFR operator with a choice of three interlocks (GAL's LWZ-2 with its clutch, a Westinghouse E5A with a fixed vane, or an early Westinghouse solid block with a retiring cam), or a GAL MONXT with its own; the closer, and the cab behind them. Or a freight entrance: vertical bi-parting doors, the car’s gate, and a freight cab. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
+A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors; a GAL MOVFR operator with a choice of three interlocks (GAL's LWZ-2 with its clutch, a Westinghouse E5A with a fixed vane, or a Westinghouse B-2 with a solid drive block and a retiring cam), a GAL MONXT with its own, or the Westinghouse operator of 1956 that goes with the B-2; the closer, and the cab behind them. Or a freight entrance: vertical bi-parting doors, the car’s gate, and a freight cab. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
 
 Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: nothing to install, no web server and no network, and it can be copied anywhere by itself. It needs WebGL 2, which current browsers have.
 
@@ -54,13 +54,19 @@ On the freight entrance only the cab is see-through. The gate is wire mesh, whic
   - Opening, if the hoistway door gets ahead of the vane, the closing block catches it.
   - The key lifts the plate from the landing. A door let go of shuts by its closer, and the beak rides up over the keeper.
   - There is no zone lock with it, so away from a landing the car door opens by itself.
-- **The early Westinghouse drive block and its retiring cam,** in place of either:
-  - The block is solid, with a notch in it, on the hoistway door where GAL's pickup rollers would be, and has no moving parts. A vane fixed to the car door stands in the notch. It only drives the door, and has nothing to do with the lock.
-  - The lock is over the door, and its roller is off to the side on a bell crank. On the car's header beside the operator is the retiring cam. It stays down wherever the car stands, and the door there is shut but not locked. Its motor lifts it only for the car to run: the hook drops, the contact in the lock box is made, and then the car moves.
-  - As the car stops the motor lets go and the cam comes down. It pushes the roller in 7/8 in., and the bell crank pulls a rod along the header that lifts the hook off its keeper. All the way down, the cam works a switch, and only that lets the operator start. The vane crosses the 5/16 in. it has in the notch and takes the door along.
-  - Closing, the other side of the notch pushes the door, or the closer brings it after the vane.
-  - The cam reaches the roller up to 9 3/8 in. off level. The vane is a little longer than that, so in the last two inches it is in the notch of a door that is still locked, and the car door can't open either. Farther off it opens by itself.
-  - The key lifts the hook with a rod from below, with the car away. Without power the cam falls, as it does at every stop. A switch under *The car* calls it to run where it is, to watch the lock work.
+- **The Westinghouse B-2, with its solid drive block and a retiring cam,** in place of either:
+  - The drive block is solid, with a slot in it, on the hoistway door where GAL's pickup rollers would be, and has no moving parts. A vane fixed to the car door stands in the slot. It only drives the door, and has nothing to do with the lock.
+  - The lock's latch is on the door's own hanger. It rests on a stop there, and its nose drops in behind the low end wall of a box on the header. A copper strip under a block on the nose comes down on two fingers in the box, and that is the lock contact.
+  - A shaft goes along the header from the box to the side, and on its end an arm is clamped, with a roller. On the car's header beside the operator is the retiring cam. It stays down wherever the car stands, and the door there is shut but not locked. Its motor lifts it only for the car to run: the latch drops, the contact is made, and then the car moves.
+  - As the car stops the motor lets go and the cam comes down. It pushes the roller in 1 3/16 in., and the shaft turns. A pin across it, in the box, pushes one end of a lever down, and the lip at the other lifts the latch's nose clear of the wall. All the way down, the cam works a switch, and only that lets the operator start. The vane crosses the 5/16 in. it has in the slot and takes the door along.
+  - The lever only lifts. Shut by hand with the car away, the door's latch rides up over the wall and drops behind it by itself.
+  - Closing, the other side of the slot pushes the door, or the closer brings it after the vane.
+  - The cam reaches the roller up to 9 1/4 in. off level. The vane is a little longer than that, so in the last two inches it is in the slot of a door that is still locked, and the car door can't open either. Farther off it opens by itself.
+  - The key lifts the latch with a rod from below, with the car away. Without power the cam falls, as it does at every stop. A switch under *The car* calls it to run where it is, to watch the lock work.
+- **The Westinghouse Master type operator, of 1956,** in place of the MOVFR, with any of those three interlocks. It is what the B-2 went with:
+  - A motor turns a worm, and that a gear, 36 to 1. On the gear's shaft is one crank, and a link from it swings the one drive arm.
+  - On center-opening doors a long bar goes across the doorway from that arm to the other, from over the one's pivot to under the other's, so that they swing opposite ways. Between the ends the other panel is a little behind, up to 7/8 in.
+  - Cams on the same shaft, in the box behind the gear, cut resistors in and out for the motor's speeds.
 - **The GAL MONXT operator, its NXT clutch and its two interlocks,** in place of the MOVFR and whichever interlock that had:
   - The motor turns a toothed belt along the header, with no gears, chain or crank. An encoder on it tells the board where the doors are, so there are no cams or limit switches either.
   - The belt isn't fastened to the car door. It is hitched to a lever on the clutch, and has to turn that over before the door will follow. As the lever turns, two bars draw apart and spread the clutch's vanes between the two rollers on the hoistway door.
@@ -84,7 +90,7 @@ On the freight entrance only the cab is see-through. The gate is wire mesh, whic
   - Without power the cam falls, which unlocks the door, and it stays wherever it is put.
 - **The rest:** the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.
 
-Two adjustments are the GAL clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track. The E5A has two others: where the vane is bolted along the car door, and the opening block's stop bolt. With the bolt too far out the hook can't lift clear, and the doors stall. The solid block slides along the slots of its angle, which shares out the play on either side of the vane, and its retiring cam can be set nearer the landing or back. Too far back and it doesn't lift the hook clear. The MONXT has its release roller's stop screw. Farther out, more of the clutch's movement goes to the hoistway door's keeper and less to the car door's. Too far either way and one of them stays locked.
+Two adjustments are the GAL clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track. The E5A has two others: where the vane is bolted along the car door, and the opening block's stop bolt. With the bolt too far out the hook can't lift clear, and the doors stall. The solid block slides along by the slots in its base, which shares out the play on either side of the vane, and its retiring cam can be set nearer the landing or back. Too far back and it doesn't lift the latch clear. The MONXT has its release roller's stop screw. Farther out, more of the clutch's movement goes to the hoistway door's keeper and less to the car door's. Too far either way and one of them stays locked.
 
 It takes 10,000 steps a second, in SI units, and shows Imperial ones.
 
@@ -94,7 +100,8 @@ It takes 10,000 steps a second, in SI units, and shows Imperial ones.
 - **Scaled from the figures in those manuals:** the sizes and places of the clutch's base, the vanes and their arms, and of the operator's plate, pulleys, box, motor and board; and all of the MONXT, its clutch and its interlocks.
 - **The closer:** how it goes together, and the spring's length, which gives the drawing its scale, are from G.A.L.'s [parts list for its arm closers](https://www.gal.com/wp-content/uploads/2019/05/ARM-CLOSERS.pdf) (CL-5). The spring's stiffness and the weights are this simulation's own.
 - **The E5A:** how it works is from Westinghouse's patent for this kind of lock ([US 3,447,637](https://patents.google.com/patent/US3447637A/en)). Where it stands on the door, the space between its blocks and the vane's clearances are from TK Elevator's [LD-16 door operator manual](https://shop-us.tkelevator.com/media/download_files/component_manuals/ld_16_udo_mod.pdf), and its looks from photographs. The inside of the lock box, the key's rod, the weights, the springs and the exact strokes are this simulation's own.
-- **The solid block:** its shape is from a photograph of one, and its size reckoned from the bolts in that. That the lock is worked by a retiring cam off to the side, and that the block is about where GAL's rollers are, is from someone who knows these doors. How such a lock is built, with a roller on a lever, a rod, and a latch on the header, is from an Otis patent ([US 2,663,383](https://patents.google.com/patent/US2663383A/en)), and that the cam is lifted only once the doors are shut from another ([US 2,307,542](https://patents.google.com/patent/US2307542A/en)). The cam is the freight entrance's. Where the lock and the cam stand, and all their sizes, are this simulation's own.
+- **The B-2 and its solid block:** the lock's parts, and how they go together, are from the exploded view in Adams Elevator Equipment's Schindler and Westinghouse parts catalog (pages 332 and 333), and so are the four drive blocks there were. This is the longest, 10 in. over its base with a 1 5/8 in. slot. How it is mounted is from a photograph of one. The catalog gives no measures of the lock, so those are reckoned from the picture, by a 3 1/4 in. hanger roller. That a retiring cam works it, lifted only for the car to run, and that the block is about where GAL's rollers are, is from someone who knows these doors. The cam is the freight entrance's. Where the lock stands over the door, how deep the latch's hold is, and the key's rod are this simulation's own.
+- **The Master type operator:** how it goes together and looks is from the picture of one in Westinghouse's passenger elevator buyer's guide of 1956. That gives no measures, and shows it only on center-opening doors. Here its arms hang on the door as the MOVFR's do, and the crank, link and bar are set for the door to go about as it does with that. It changes speed where the MOVFR does, and by as much. That it senses a stall, the gear's ratio, the arm for side-opening doors, and that its cams are in the box are this simulation's own.
 - **The freight entrance:** how its parts go together, its clearances, the interlock's settings and the order things happen in are from [The Peelle Company](https://www.peelledoor.com/)'s guides to installing and maintaining its doors, gates and interlocks, and from a patent of 1942 ([US 2,300,630](https://patents.google.com/patent/US2300630A/en)). The speeds, the warning, how far along the one must be before the other starts, and when the door counts as closed are from the elevator code ([ASME A17.1-2004](https://archive.org/details/gov.law.asme.a17.1.2004), 2.12 and 2.13). The weights, the motors, the cam's shape, the sizes the guides leave out, the looks and the cab are this simulation's own.
 - **This simulation's own:** the springs' loads, the weights, the zone lock's small levers, the cab, and all the rest, chosen to behave like the real thing.
 
@@ -105,7 +112,6 @@ Where it departs from GAL's:
 - That manual sets the E5A's clearances for its own clutch: 0.688 in. on the opening side and 0.295 in. on the closing side. They are the other way about here. A vane that can't move would leave the hoistway door 0.7 in. short of open.
 - With the E5A or the solid block the operator opens more gently than its factory settings, since only the closer holds the hoistway door to the vane. Any faster, and the door runs on ahead and knocks. It closes as it does with GAL's clutch, knock and all.
 - Side-opening doors start slower than the factory's settings, with less closing torque and a quicker slowdown. At the factory's they would close harder than the code allows, and arrive open with a bang.
-
 - The MONXT's slow and final speeds are higher than the ones it is shipped with, and its ramps shorter. Those are for setting it up, to be raised on the job. On side-opening doors its closing torque is lower, to stay within the code's 30 lbf.
 - The MONXT's keepers are 12 mm deep in their interlocks. The manual gives only the least the code allows, 7 mm.
 
@@ -118,14 +124,15 @@ It is no guide to adjusting a real door.
 | `js/entrance.js` | The kinds of doors, and what differs from one to the next |
 | `js/clutch.js` | The LWZ-2, its zone lock, and the drive arms |
 | `js/blocks.js` | The E5A's blocks and the fixed vane |
-| `js/solidblock.js` | The solid block and its vane, and the measures of the lock its retiring cam works |
+| `js/solidblock.js` | The solid block and its vane, and the measures of the B-2 lock |
 | `js/nxt.js`, `beltcontrol.js` | The MONXT's belt, clutch and car door interlock, and its board |
 | `js/mechanism.js`, `control.js`, `simulation.js`, `doors.js` | The rest of the physics, the control board, a cycle's measurements, and what the page asks of them |
 | `js/freight.js`, `freightcontrol.js` | The freight entrance's physics, its board and measurements. Each landing's door, the gate and the cam are separate, so that a car can have one gate for many landings |
 | `js/look.js` | What the drawing is made of: metals, paints, lamps, and small parts used over and over |
+| `js/master.js`, `masterparts.js` | The Master type operator: its arms, and the drawing |
 | `js/operator.js` | The MOVFR |
 | `js/monxt.js` | The MONXT, its clutch and its interlocks |
-| `js/blockparts.js` | The solid block, its vane, and the lock with its rod and roller |
+| `js/blockparts.js` | The solid block, its vane, and the B-2 lock with its shaft and roller |
 | `js/camparts.js` | The retiring cam, for that and for the freight entrance |
 | `js/cab.js` | The cab |
 | `js/scene.js` | The entrance, part by part, and its pose |
@@ -144,7 +151,7 @@ They hold the clutch to its manual: the timing of its parts opening and closing,
 
 ## Links
 
-The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two, freight), `interlock` (gal, e5a, block), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `closers` (0 to 0.99, for the same closer each time, or `alike` for the usual one), `from` (car, front, landing, edge, above), `look=interlock` (or `look=block`, for the solid block), `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
+The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two, freight), `interlock` (gal, e5a, block), `operator` (movfr, monxt, master), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `closers` (0 to 0.99, for the same closer each time, or `alike` for the usual one), `from` (car, front, landing, edge, above), `look=interlock` (or `look=block`, for the solid block), `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
 
 ## License
 

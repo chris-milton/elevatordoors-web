@@ -172,6 +172,13 @@ function EntranceTests(test, check) {
     }
   });
 
+  // With a retiring cam the door locks as the car is to run.
+  const leave = (doors) => {
+    if (!doors.mechanism.cam) return;
+    doors.setRun(true);
+    for (let t = 0; t < 4 && doors.running; t += 0.02) doors.frame(0.02);
+  };
+
   // A hoistway door with the car away, let go of so far open and standing still, and how long its
   // closer takes to shut and lock it.
   const Still = { on: false, frequency: 0, torqueLimit: 0 };
@@ -189,13 +196,14 @@ function EntranceTests(test, check) {
     test(`${kind.name}: with the weakest closer and with the strongest it runs as it should, and the closer alone shuts and locks it from anywhere`, () => {
       const times = [];
       for (const share of [Closers.Weakest, Closers.Strongest])
-        for (const [interlock, operator] of [['gal', 'movfr'], ['e5a', 'movfr'], ['gal', 'monxt']]) {
+        for (const [interlock, operator] of [['gal', 'movfr'], ['e5a', 'movfr'], ['gal', 'monxt'], ['block', 'master']]) {
           const doors = new Doors(), m = doors.mechanism, what = `${operator}, ${interlock}, ${share}`;
           doors.fit(kind.key, interlock, operator);
           m.hangCloser(share);
           doors.cycle();
           let widest = 0;
           for (let t = 0; t < 16 && doors.running; t += 0.02) { doors.frame(0.02); widest = Math.max(widest, m.hatch[0]); }
+          leave(doors);
           check(doors.sim.doorsProved && !doors.running && widest > 0.97 * m.entrance.bumper, `${what}: it opened to ${(widest * Inches).toFixed(1)} in., and did not finish locked`);
           check(doors.control.stalls === 0 && doors.control.reversals === 0, `${what}: it stalled or turned back`);
           for (const open of [...Ajar, kind.bumper - 0.005]) {
@@ -204,8 +212,9 @@ function EntranceTests(test, check) {
             if (open > 0.1) times.push(t);
           }
         }
-      check(times[0] > 1.4 * times[3], `no slower with the weakest: ${times}`);
-      return `from wide open in ${times[0].toFixed(1)} s or ${times[3].toFixed(1)}`;
+      const strong = times.length / 2;
+      check(times[0] > 1.4 * times[strong], `no slower with the weakest: ${times}`);
+      return `from wide open in ${times[0].toFixed(1)} s or ${times[strong].toFixed(1)}`;
     });
 
   test('Its own closer stays when it is adjusted, hung otherwise or reset', () => {
@@ -253,6 +262,37 @@ function EntranceTests(test, check) {
       near(full - seen['open FSO'], 4, 0.15, `${kind.name}: final speed opening, from open,`);
       near(seen['close FSC'], 4, 0.3, `${kind.name}: final speed closing`);
       said.push(`${kind.key} ${['open HSO', 'open MSO', 'open FSO', 'close FSC'].map((k) => seen[k].toFixed(1)).join('/')}`);
+    }
+    return said.join(', ');
+  });
+
+  test('The Master type’s arms have the door go as the MOVFR’s do, and whatever couples the doors works with it', () => {
+    const degrees = 180 / Math.PI, said = [];
+    for (const kind of Entrance.all) {
+      const m = new Mechanism(), gal = new Mechanism();
+      m.fit(kind.key, 'gal', 'master');
+      gal.fit(kind.key, 'gal', 'movfr');
+      for (const arm of m.arms) {
+        for (const name of ['hubDown', 'hubAt', 'lower', 'clutchLink']) check(arm[name] === gal.arms[0][name], `${kind.key}: its ${name} is another`);
+        near(arm.turn(0).door, 0, 1e-6, `${kind.key}: the door shut`);
+        near(arm.turn(m.psiOpen).door * Inches, kind.travel * Inches, 0.02, `${kind.key}: the door open`);
+        for (let psi = 0.02; psi < m.psiOpen; psi += 0.1) {
+          const d = 1e-6, a = { ...arm.turn(psi - d) }, b = { ...arm.turn(psi + d) }, here = arm.turn(psi);
+          check(Math.abs((b.door - a.door) / (2 * d) - here.doorRate) < 1e-6 && Math.abs((b.angle - a.angle) / (2 * d) - here.angleRate) < 1e-5, `${kind.key}: the rates are wrong at ${psi.toFixed(2)}`);
+        }
+      }
+      for (let share = 0.1; share < 1; share += 0.1) near(m.arms[0].turn(share * m.psiOpen).door * Inches, gal.arms[0].turn(share * gal.psiOpen).door * Inches, 0.8, `${kind.key}: ${share.toFixed(1)} of the way round`);
+      check(m.psiOpen < m.arms[0].most - 0.1, `${kind.key}: the crank is near its dead point, open`);
+      for (const interlock of Mechanism.Interlocks) {
+        const doors = new Doors();
+        doors.fit(kind.key, interlock, 'master');
+        doors.cycle();
+        let widest = 0;
+        for (let t = 0; t < 16 && doors.running; t += 0.02) { doors.frame(0.02); widest = Math.max(widest, doors.mechanism.hatch[0]); }
+        leave(doors);
+        check(doors.sim.doorsProved && widest > 0.97 * kind.bumper && doors.control.stalls === 0, `${kind.key}, ${interlock}: it opened to ${(widest * Inches).toFixed(1)} in., with ${doors.control.stalls} stalls`);
+      }
+      said.push(`${kind.key} ${(m.psiOpen * degrees).toFixed(0)}° round`);
     }
     return said.join(', ');
   });

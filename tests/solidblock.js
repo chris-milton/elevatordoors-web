@@ -1,9 +1,9 @@
 'use strict';
 
-// The solid drive block with a retiring cam for its lock: the order in which it
-// unlocks and locks, that nothing moves before the cam is down, how far off
-// level it works, its settings and faults, and that as it is drawn what touches
-// touches, and the car can go by.
+// The Westinghouse B-2, its solid drive block and the retiring cam for its lock: the
+// order in which it unlocks and locks, that nothing moves before the cam is down, how
+// far off level it works, its settings and faults, and that as it is drawn what touches
+// touches, what the cam moves moves the rest, and the car can go by.
 function SolidBlockTests(test, check) {
   const Inches = 39.3701, B = SolidBlock, kinds = Entrance.all;
   const fitted = (kind = Entrance.center, change = {}) => {
@@ -24,7 +24,7 @@ function SolidBlockTests(test, check) {
   };
   const inch = (v) => (v * Inches).toFixed(2), mm = (v) => `${(v * 1000).toFixed(2)} mm`;
 
-  test('The solid block opening: the cam comes down, the contact breaks, the hook clears, and only then does the operator start; shut again it is unlocked till the car is to run', () => {
+  test('The solid block opening: the cam comes down, the contact breaks, the latch clears, and only then does the operator start; shut again it is unlocked till the car is to run', () => {
     const said = [];
     for (const kind of kinds) {
       const doors = fitted(kind), m = doors.mechanism, at = {}, name = kind.name;
@@ -85,7 +85,7 @@ function SolidBlockTests(test, check) {
     return `at most ${hardest.block.toFixed(0)} N, and ${hardest.e5a.toFixed(0)} with the E5A`;
   });
 
-  test('The cam unlocks the door as far off level as its flat reaches; past that the door is locked, and the vane in the notch holds the car door too', () => {
+  test('The cam unlocks the door as far off level as its flat reaches; past that the door is locked, and the vane in the slot holds the car door too', () => {
     const opened = (at) => {
       const doors = fitted(), m = doors.mechanism;
       m.setCarTarget(at / Inches);
@@ -113,11 +113,11 @@ function SolidBlockTests(test, check) {
         doors.advance(8);
         check(locks(doors), `set ${mm(set)} it does not lock`);
       }
-    for (const [set, works] of [[-0.009, true], [-0.012, false], [0.001, true]]) {
+    for (const [set, works] of [[-0.004, true], [-0.012, false], [0.001, true]]) {
       const doors = fitted(Entrance.center, { camSet: set }), m = doors.mechanism;
       doors.open();
       doors.advance(6);
-      check((m.hatch[0] * Inches > 20) === works && (m.hookEngagement === 0) === works, `cam set ${mm(set)}: ${inch(m.hatch[0])} in. open, the hook ${mm(m.hookEngagement)} in`);
+      check((m.hatch[0] * Inches > 20) === works && (m.hookEngagement === 0) === works, `cam set ${mm(set)}: ${inch(m.hatch[0])} in. open, the latch ${mm(m.hookEngagement)} in`);
       doors.close();
       doors.advance(8);
       called(doors);
@@ -125,7 +125,7 @@ function SolidBlockTests(test, check) {
     }
   });
 
-  test('With a gummed-up bell crank the doors shut, but the hook stays up and nothing proves them locked', () => {
+  test('With a gummed-up lock shaft the doors shut, but the latch stays up and nothing proves them locked', () => {
     const doors = fitted(), m = doors.mechanism;
     doors.setFault('stickyLock', true);
     doors.open();
@@ -133,7 +133,7 @@ function SolidBlockTests(test, check) {
     doors.close();
     doors.advance(8);
     called(doors);
-    check(m.hatch[0] < 0.001 && m.car[0] < 0.001 && m.cam.lifted && !m.doorLock && !doors.sim.doorsProved, `hook ${mm(m.hookEngagement)} in, cam lifted ${m.cam.lifted}`);
+    check(m.hatch[0] < 0.001 && m.car[0] < 0.001 && m.cam.lifted && !m.doorLock && !doors.sim.doorsProved, `latch ${mm(m.hookEngagement)} in, cam lifted ${m.cam.lifted}`);
     doors.setFault('stickyLock', false);
     doors.advance(1);
     check(doors.sim.doorsProved, 'freed, it does not drop');
@@ -184,7 +184,7 @@ function SolidBlockTests(test, check) {
     check(m.z === 0 && m.waits && m.cam.lifted, 'the car ran with the lock stuck');
   });
 
-  test('The emergency key lifts the solid block’s hook with the cam away, and it drops again after', () => {
+  test('The emergency key lifts the solid block’s latch with the cam away, and it drops again after', () => {
     for (const kind of kinds) {
       const doors = fitted(kind), m = doors.mechanism;
       m.setCarTarget(30 / Inches);
@@ -200,7 +200,7 @@ function SolidBlockTests(test, check) {
 
   // ---- As it is drawn. ----
 
-  const { Places } = BlockParts, { Rubber, Copper, Olive, Zinc } = Look.Paint;
+  const { Places } = BlockParts, { Rubber, Copper, GrayPaint, Zinc } = Look.Paint;
   const scenes = new Map();
   const drawn = (kind) => {
     if (!scenes.has(kind)) { const scene = new Scene(kind, 'block', 'movfr'); scene.nameFloor('1', true); scenes.set(kind, scene); }
@@ -221,22 +221,22 @@ function SolidBlockTests(test, check) {
   };
   const low = (list, axis) => list.reduce((v, p) => Math.min(v, p[axis]), Infinity), high = (list, axis) => list.reduce((v, p) => Math.max(v, p[axis]), -Infinity);
 
-  test('As drawn, the vane stands in the notch with the play it has in the physics, and the block short of the sill', () => {
+  test('As drawn, the vane stands in the slot with the play it has in the physics, and the block short of the sill', () => {
     for (const kind of kinds)
       for (const set of [0, 0.005]) {
         const scene = drawn(kind), doors = fitted(kind, { blockSet: set }), m = doors.mechanism, parts = scene.block;
-        const S = scene.strike, half = B.Notch / 2;
+        const S = scene.strike, half = B.Slot / 2;
         for (const open of [0, 1.2, 2.2, 6]) {
           if (open) { doors.open(); doors.advance(open === 1.2 ? 1.2 : open - 1.2); }
           scene.pose(doors);
           const vane = points(scene, parts.vane, { materials: [Look.Paint.Stainless] }), block = points(scene, parts.block, { materials: [BlockParts.Molded] });
-          // The notch's sides: the block's corners that are out past its bottom, nearest its middle.
-          const mid = S + m.hatch[0] + parts.at + m.clutch.blockSet, face = block.filter((p) => p[2] > Places.Block.notch + 0.004);
+          // The slot's sides: the block's corners that are out past its bottom, nearest its middle.
+          const mid = S + m.hatch[0] + parts.at + m.clutch.blockSet, face = block.filter((p) => p[2] > Places.Block.slot + 0.004);
           const outer = low(face.filter((p) => p[0] > mid), 0), inner = high(face.filter((p) => p[0] < mid), 0);
-          check(Math.abs(outer - inner - 2 * half) < 0.0035, `${kind.key}: the notch is ${mm(outer - inner)} wide`);
+          check(Math.abs(outer - inner - 2 * half) < 0.0035, `${kind.key}: the slot is ${mm(outer - inner)} wide`);
           const gaps = [outer - high(vane, 0), low(vane, 0) - inner];
           m.clutch.gaps.forEach((g, i) => check(Math.abs(gaps[i] - Math.max(0, g)) < 0.002, `${kind.key}: ${mm(gaps[i])} drawn on side ${i}, ${mm(g)} reckoned`));
-          check(low(vane, 2) > Places.Block.notch + 0.003 && low(vane, 2) < Places.Block.front - 0.01, `${kind.key}: the vane is ${mm(low(vane, 2))} out`);
+          check(low(vane, 2) > Places.Block.slot + 0.003 && low(vane, 2) < Places.Block.front - 0.01, `${kind.key}: the vane is ${mm(low(vane, 2))} out`);
           check(high(block, 2) < 0.0475, `${kind.key}: the block reaches ${mm(high(block, 2))}`);
         }
         doors.close();
@@ -274,17 +274,24 @@ function SolidBlockTests(test, check) {
     return `${said.join(', ')} clear`;
   });
 
-  test('As drawn, the hook is over its keeper when it is locked and clear of it when not, and its contact touches only when it is made', () => {
+  test('As drawn, the latch’s nose is behind the box’s end wall when it is locked and clear of it when not, the lever’s lip is under it, and its contact touches only when it is made', () => {
     for (const kind of kinds) {
-      const scene = drawn(kind), doors = fitted(kind), m = doors.mechanism, parts = scene.block, S = scene.strike;
-      let seen = 0;
+      const scene = drawn(kind), doors = fitted(kind), m = doors.mechanism, parts = scene.block, S = scene.strike, wall = Places.ShaftY + Places.Keeper.top;
+      let seen = 0, most = 0;
       const look = () => {
         scene.pose(doors);
-        const hook = points(scene, parts.hook, { materials: [Olive] }), nose = hook.filter((p) => p[0] > S + Places.Keeper.right - 0.001);
-        const keeper = Places.RodY + Places.Keeper.top, over = keeper - low(nose, 1);
-        check(Math.abs(over - (B.Latch.depth - m.hookLift)) < 0.0016, `${kind.key}: the hook is ${mm(over)} over its keeper, and ${mm(B.Latch.depth - m.hookLift)} reckoned`);
-        const fingers = points(scene, parts.fingers, { materials: [Copper] }), gap = low(fingers, 1) - (Places.RodY + Places.Bridge.top);
-        if (Math.abs(m.hatch[0]) < 0.008) check(m.doorLock ? gap < 0.0006 : gap > -0.0006, `${kind.key}: contact ${m.doorLock ? 'made' : 'open'}, ${mm(gap)} drawn`);
+        // The nose by its back, where it is against the wall.
+        const xh = S + m.hatch[0], nose = points(scene, parts.latch, { materials: [GrayPaint] }).filter((p) => p[0] < xh + Places.Nose + 0.0015 && p[0] > xh + Places.Nose - 0.006), over = wall - low(nose, 1);
+        check(Math.abs(over - (B.Latch.depth - m.hookLift)) < 0.0012, `${kind.key}: the nose is ${mm(over)} behind the wall, and ${mm(B.Latch.depth - m.hookLift)} reckoned`);
+        if (m.hookEngagement && m.hatch[0] < 0.002) check(Math.abs(xh + Places.Nose - (S + Places.Keeper.left) + B.Latch.play - m.hatch[0]) < 1e-6, `${kind.key}: the nose isn’t behind the wall`);
+        // While the door is shut the lever has hold of the nose from under it, or is clear.
+        if (m.hatch[0] < 0.002) {
+          const lip = high(points(scene, parts.lever, { materials: [Zinc] }).filter((p) => p[0] > S + Places.LeverPin[0] + B.Lever.lip - 0.004), 1), back = low(nose, 1), under = back + (B.Latched.lip - B.Latched.nose) * (m.hookLift / B.Latched.nose);
+          check(under - lip > -0.0006 && under - lip < 0.002, `${kind.key}: ${mm(under - lip)} from the lip to the nose, lifted ${mm(m.hookLift)}`);
+          most = Math.max(most, under - lip);
+        }
+        const strip = low(points(scene, parts.latch, { materials: [Copper] }), 1), gap = strip - high(points(scene, parts.fingers, { materials: [Copper] }), 1);
+        if (Math.abs(m.hatch[0]) < 0.006) check(m.doorLock ? gap < 0.0006 : gap > -0.0006, `${kind.key}: contact ${m.doorLock ? 'made' : 'open'}, ${mm(gap)} drawn`);
         ++seen;
       };
       look();
@@ -300,6 +307,39 @@ function SolidBlockTests(test, check) {
     }
   });
 
+  test('As drawn, the pin across the shaft is in the lever’s eye however far the cam has the roller in', () => {
+    const scene = drawn(Entrance.center), doors = fitted(), m = doors.mechanism, parts = scene.block;
+    let most = 0;
+    for (let u = 0; u <= B.Throw; u += B.Throw / 12) {
+      m.u = m.shaft = u;
+      scene.pose(doors);
+      // The pin's far end, and where the lever has its eye.
+      const pin = B.PinUp - B.turnAt(u), eye = parts.lever.local, at = Places.ShaftY + eye[13] - B.Lever.eye * eye[1];
+      most = Math.max(most, Math.abs(Places.ShaftY + B.Pin * Math.sin(pin) - at));
+      const roller = points(scene, parts.roller, { materials: [Rubber] });
+      check(Math.abs(high(roller, 2) - (Places.RollerZ + Places.RollerR - u)) < 0.0006, `pushed in ${mm(u)} the roller is ${mm(Places.RollerZ + Places.RollerR - high(roller, 2))} in`);
+    }
+    check(most < 0.0002, `${mm(most)} apart`);
+  });
+
+  test('On a door shut by hand away from the car the latch rides up over the wall and drops behind it, and the shaft stays still', () => {
+    for (const kind of kinds) {
+      const scene = drawn(kind), doors = fitted(kind), m = doors.mechanism;
+      m.setCarTarget(30 / Inches);
+      doors.advance(12);
+      check(m.doorLock, `${kind.name}: not locked to begin with`);
+      m.hatch[0] = 0.12;
+      let rode = 0, turned = 0;
+      for (let t = 0; t < 6 && !m.doorLock; t += 0.005) {
+        doors.advance(0.005);
+        scene.pose(doors);
+        rode = Math.max(rode, m.hookLift);
+        turned = Math.max(turned, Math.abs(scene.block.shaft.local[6]));
+      }
+      check(m.doorLock && rode > B.Latch.depth - 0.0006 && turned < 0.02, `${kind.name}: locked ${m.doorLock}, rode up ${mm(rode)}, the shaft turned ${turned.toFixed(3)}`);
+    }
+  });
+
   test('As drawn, the cam’s face is against the roller when it is down, and well clear of it when it is lifted', () => {
     const room = [];
     for (const kind of kinds) {
@@ -307,14 +347,14 @@ function SolidBlockTests(test, check) {
       const gap = () => {
         scene.pose(doors);
         const roller = points(scene, parts.roller, { materials: [Rubber] });
-        const y = Places.RodY, x = parts.rollerX;
+        const y = Places.CamY, x = parts.rollerX;
         const face = points(scene, scene.block.cam.plate).filter((p) => Math.abs(p[0] - x) < 0.06);
         check(low(face, 1) < y - 0.1 && high(face, 1) > y + 0.1, `${kind.key}: the cam is not before the roller`);
         return low(face, 2) - high(roller, 2);
       };
       called(doors);
       const away = gap();
-      check(away > 0.02, `${kind.key}: lifted it is ${mm(away)} off`);
+      check(away > 0.014, `${kind.key}: lifted it is ${mm(away)} off`);
       doors.open();
       doors.advance(2);
       const met = gap();

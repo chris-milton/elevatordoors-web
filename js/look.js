@@ -35,6 +35,7 @@ const Look = (() => {
     RollerRed: { color: [0.42, 0.018, 0.018], rough: 0.35 },
     Copper: { color: [0.85, 0.42, 0.26], metal: 1, rough: 0.25 },
     Casting: { color: [0.028, 0.029, 0.031], rough: 0.5, metal: 0.25 },
+    MachineGray: { color: [0.092, 0.098, 0.105], rough: 0.4 },  // the Master type operator
     BlackSteel: { color: [0.02, 0.021, 0.023], rough: 0.36 },
     Insulator: { color: [0.012, 0.012, 0.012], rough: 0.32 },
     // The clutch's base, which stands between the car and the rollers.

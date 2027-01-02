@@ -99,8 +99,9 @@ const Mechanism = (() => {
     static RatedTorque = 3.12;
     static RatedCurrent = 2.2;
 
-    // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt.
-    static Operators = ['movfr', 'monxt'];
+    // What works the car door: GAL's harmonic MOVFR, or its MONXT, with a belt, or
+    // Westinghouse's Master type of 1956, with a worm gear.
+    static Operators = ['movfr', 'monxt', 'master'];
 
     // The clutch and interlock.
     static RollerRadius = 0.0159;
@@ -120,7 +121,7 @@ const Mechanism = (() => {
 
     // What couples the doors and locks the hoistway door: GAL's clutch on the
     // car door, to rollers and an interlock on the other; the Westinghouse E5A's
-    // drive blocks, worked by a fixed vane; or an early Westinghouse block with no
+    // drive blocks, worked by a fixed vane; or the block of its older B-2, with no
     // moving parts, with such a vane, and a retiring cam for the lock. The MONXT
     // comes with its own, 'nxt', and takes no other.
     static Interlocks = ['gal', 'e5a', 'block'];
@@ -191,15 +192,15 @@ const Mechanism = (() => {
       const { travel, bumper, ratio } = this.entrance;
       this.carTravel = [travel, travel / ratio];
       this.hatchTravel = [bumper, bumper / ratio];
-      // The MOVFR's drive arms: the one with the clutch, and on a center
-      // opening another for the left panel.
-      this.arms = operator === 'monxt' ? [] : this.entrance.arms.map((kind) => new DriveArm(kind));
+      // The drive arms of the MOVFR, or of the Master type: the one with the
+      // clutch, and on a center opening another for the left panel.
+      this.arms = operator === 'monxt' ? [] : operator === 'master' ? Master.arms(this.entrance) : this.entrance.arms.map((kind) => new DriveArm(kind));
       const [arm] = this.arms;
       this.clutch = operator === 'monxt' ? new Nxt(this.entrance) : interlock === 'e5a' ? new DriveBlocks() : interlock === 'block' ? new SolidBlock() : new Clutch(arm);
       this.latch = this.clutch.constructor.Latch || Mechanism.Latch;
       this.belt = operator === 'monxt' ? this.clutch : null;
       // The car's retiring cam, where the lock is one that it works.
-      this.cam = this.interlock === 'block' ? new Freight.RetiringCam() : null;
+      this.cam = this.interlock === 'block' ? new Freight.RetiringCam(SolidBlock.Throw) : null;
       // Spread, the MONXT's clutch has the car door just where the hoistway door
       // is, and both stop together.
       if (this.belt) this.carTravel = [...this.hatchTravel];
@@ -253,6 +254,7 @@ const Mechanism = (() => {
       this.cam?.reset();
       this.u = this.cam ? Math.min(this.lockStroke, Math.max(0, this.cam.push(z) + this.settings.camSet)) : 0;
       this.uV = 0;
+      this.shaft = this.u;
       this.z = this.zTarget = z;
       this.obstruction = 'none';
       this.obstructionIn = false;
@@ -470,6 +472,9 @@ const Mechanism = (() => {
         const reach = this.cam.push(this.z) + this.settings.camSet, push = stop(reach - this.u, -this.uV, SolidBlock.RollerStiffness, SolidBlock.RollerDamping);
         this.cam.step(dt, drive.cam, push);
         fu += push;
+        // Its shaft goes as far as the cam has it, or the latch leans on it: the key, and the
+        // wall the nose rides over, lift the latch alone.
+        this.shaft = Math.max(Math.min(this.shaft, this.u), Math.min(this.u, reach));
       }
 
       // The hook on its keeper.

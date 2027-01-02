@@ -6,8 +6,9 @@ function ShapeTests(test, check) {
   // Each kind of doors as it is first wanted, and the one being measured.
   const built = new Map(), kinds = Entrance.all;
   let scene;
-  // Fitted with an interlock and the MOVFR, or with the MONXT.
-  const fit = (what) => (what === 'monxt' ? ['gal', 'monxt'] : [what, 'movfr']), fittings = [...Mechanism.Interlocks, 'monxt'];
+  // Fitted with an interlock and the MOVFR, or with the MONXT, or the Master type and the
+  // block that goes with it.
+  const fit = (what) => (what === 'monxt' ? ['gal', 'monxt'] : what === 'master' ? ['block', 'master'] : [what, 'movfr']), fittings = [...Mechanism.Interlocks, 'monxt', 'master'];
   const use = (kind, interlock = 'gal') => {
     const name = `${kind.key} ${interlock}`;
     if (!built.has(name)) { built.set(name, new Scene(kind, ...fit(interlock))); built.get(name).nameFloor('1', true); }
@@ -469,7 +470,7 @@ function ShapeTests(test, check) {
     let give = 0;
     through((m) => {
       const all = everywhere(), point = (part, x, y = 0) => Matrix.apply(all.get(part), [x, y, 0]);
-      const { swings, pulley } = scene.movfr, hub = point(pulley, 0);
+      const { swings, pulley } = scene.operator, hub = point(pulley, 0);
       swings.forEach(({ arm, swing, link }, i) => {
         const tip = point(link, 0), top = point(link, arm.link);
         check(Math.abs(span(hub, tip) - arm.crank) < 1e-9, `the crank’s throw is ${span(hub, tip)} m`);
@@ -488,6 +489,25 @@ function ShapeTests(test, check) {
     return `within ${mm(give)}`;
   });
 
+  for (const kind of kinds) test(`The Master type’s crank, link, bar and arms keep their lengths, as drawn, and are pinned where they meet (${kind.name})`, () => {
+    let give = 0, behind = 0;
+    through((m) => {
+      const all = everywhere(), point = (part, x, y = 0) => Matrix.apply(all.get(part), [x, y, 0]);
+      const { swings: [first, other], crank, link, bar } = scene.operator, [over, under] = Master.FarArm.Pins;
+      check(span(point(crank, first.arm.crank), point(link, 0)) < 1e-9, 'the crank and the link part company');
+      check(span(point(link, first.arm.link), point(first.swing, first.arm.upper)) < 1e-6, 'the link is off the drive arm’s pin');
+      if (other) {
+        check(span(point(first.swing, over), point(bar, 0)) < 1e-6, 'the bar is off the first arm’s pin');
+        check(span(point(other.swing, -under), point(bar, other.arm.bar)) < 1e-6, 'the bar is off the other arm’s pin');
+        behind = Math.max(behind, m.car[0] - m.car[1]);
+      }
+      for (const { arm, i, link: door } of scene.doorLinks) give = Math.max(give, span(point(scene.operator.swings[i].swing, -arm.lower), point(door, arm.clutchLink)));
+    }, kind, 'master');
+    check(give < 0.0016, `a door’s link is ${mm(give)} off its pin`);
+    check(behind < 0.025, `the other panel is ${mm(behind)} behind`);
+    return `within ${mm(give)}${kind.side ? '' : `, the other panel up to ${mm(behind)} behind`}`;
+  });
+
   test('The MOVFR’s chain stays on its pulleys, a whole number of links, and its stop rollers meet the stop at either end', () => {
     const { ChainRadius, SprocketRadius, ShaftsApart, ChainPairs, Wrap, StopAt, StopRadius, StopHalf } = Movfr.Sizes;
     const lean = Math.asin((ChainRadius - SprocketRadius) / ShaftsApart);
@@ -500,10 +520,10 @@ function ShapeTests(test, check) {
         doors[way]();
         doors.advance(5);
         scene.pose(doors);
-        const all = everywhere(), rollers = scene.movfr.pulley.shapes.get(Rubber).points, at = [];
-        for (let i = 0; i < rollers.length; i += 3) at.push(Matrix.apply(all.get(scene.movfr.pulley), rollers.slice(i, i + 3)));
-        const stop = scene.movfr.op.shapes.get(StopRed).points, face = [];
-        for (let i = 0; i < stop.length; i += 3) face.push(Matrix.apply(all.get(scene.movfr.op), stop.slice(i, i + 3)));
+        const all = everywhere(), rollers = scene.operator.pulley.shapes.get(Rubber).points, at = [];
+        for (let i = 0; i < rollers.length; i += 3) at.push(Matrix.apply(all.get(scene.operator.pulley), rollers.slice(i, i + 3)));
+        const stop = scene.operator.op.shapes.get(StopRed).points, face = [];
+        for (let i = 0; i < stop.length; i += 3) face.push(Matrix.apply(all.get(scene.operator.op), stop.slice(i, i + 3)));
         const outline = around(face.map((p) => [p[0], p[1]]));
         gaps.push(-inside(outline, at));
       }

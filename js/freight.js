@@ -236,7 +236,8 @@ const Freight = (() => {
     static End = 0.1;
     static Slant = 0.045;
 
-    constructor() { this.reset(); }
+    // All the way down it has an interlock's roller in so far.
+    constructor(push = BiParting.Throw) { this.throw = push; this.reset(); }
     // Down, as it is wherever the car stands. Its motor lifts it only for the car to run.
     reset() {
       this.rise = 0;
@@ -254,7 +255,7 @@ const Freight = (() => {
     push(above) {
       const C = RetiringCam, off = abs(above) - C.Flat;
       if (off > C.End) return -1;
-      return BiParting.Throw - this.back - max(0, off) * (C.Slant / C.End);
+      return this.throw - this.back - max(0, off) * (C.Slant / C.End);
     }
 
     step(dt, on, load = 0) {

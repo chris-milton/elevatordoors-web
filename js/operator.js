@@ -72,9 +72,8 @@ const Movfr = (() => {
       this.way = kind.side ? 1 : -1;
       this.center = [kind.strike + first.pulley[0], Hd + first.pulley[1]];
       this.lamps = {};
-      this.header = new Part(car);
       this.op = new Part(car).at(...this.center);
-      this.buildHeader();
+      Movfr.buildHeader(new Part(car), kind, this.center[1] + Header);
       this.buildFrame();
       this.buildWheels(mechanism);
       this.buildChain();
@@ -86,12 +85,12 @@ const Movfr = (() => {
 
     lampFor(name, color) { return (this.lamps[name] = lamp(color)); }
 
-    // The header: a plate along the track, stepped back at its top to pass
-    // the wheels, and carrying the operator.
-    buildHeader() {
-      const { kind } = this, shelf = Movfr.shelf(kind), top = this.center[1] + Header, [x0, x1] = Movfr.span(kind);
+    // The car's header: a plate along the track, stepped back at its top to pass
+    // the wheels, and carrying the operator. The other operator is on one like it.
+    static buildHeader(header, kind, top) {
+      const shelf = Movfr.shelf(kind), [x0, x1] = Movfr.span(kind);
       const back = kind.panels > 1 && kind.side ? 0.226 : 0.172;
-      this.header.put(CarPaint, box(x0, Hd + 0.165, 0.112, x1, shelf + 0.006, 0.118), box(x0, shelf, 0.118, x1, shelf + 0.006, back),
+      header.put(CarPaint, box(x0, Hd + 0.165, 0.112, x1, shelf + 0.006, 0.118), box(x0, shelf, 0.118, x1, shelf + 0.006, back),
                       box(x0, shelf + 0.006, 0.166, x1, top, 0.172), box(x0, top - 0.006, 0.172, x1, top, 0.21));
     }
     // From end to end of the car door's track.

@@ -25,7 +25,7 @@ class Simulation {
     const { mechanism, boards } = this, { lightCurtain } = this.control.settings;
     mechanism.fit(entrance, interlock, operator);
     if (boards[mechanism.operator]) boards[mechanism.operator].fit(mechanism);
-    else boards[mechanism.operator] = new BeltControl(mechanism);
+    else boards[mechanism.operator] = new (mechanism.belt ? BeltControl : Control)(mechanism);
     this.control = boards[mechanism.operator];
     this.control.configure({ ...this.control.settings, lightCurtain });
     this.reset();

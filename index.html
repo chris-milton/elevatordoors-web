@@ -59,6 +59,7 @@
   <select id="operator" aria-labelledby="operator-heading">
     <option value="movfr">GAL MOVFR, with a crank and arms</option>
     <option value="monxt">GAL MONXT, with a belt</option>
+    <option value="master">Westinghouse Master type, of 1956</option>
   </select>
   <dl id="operator-readings"></dl>
 
@@ -66,7 +67,7 @@
   <select id="interlock" aria-labelledby="interlock-heading">
     <option value="gal">GAL LWZ-2 clutch and interlock</option>
     <option value="e5a">Westinghouse E5A, with a fixed vane</option>
-    <option value="block">Westinghouse block, retiring cam</option>
+    <option value="block">Westinghouse B-2, with a retiring cam</option>
     <option value="nxt" disabled>GAL NXT, the MONXT’s own</option>
   </select>
   <dl id="interlock-readings"></dl>
@@ -112,7 +113,7 @@
   <h2>Faults</h2>
   <div id="faults-switches"></div>
   <p class="note" data-doors="freight">An 8 ft by 8 ft freight entrance, its car 10 ft deep. The workings, clearances and order of things follow the installation guides and a 1942 patent for such doors, and the elevator code. The weights, the motors and the looks are this simulation’s own.</p>
-  <p class="note" data-doors="across">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. The solid block’s shape is from a photograph, its lock is built after an old patent, and where that and its cam stand is this simulation’s own. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+  <p class="note" data-doors="across">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. The B-2’s drive block and lock are after the exploded view in a parts catalog and a photograph, their sizes reckoned from those, and where its cam stands is this simulation’s own. The Master type operator is after its picture in a buyer’s guide of 1956, and its arms are set to move the doors as the MOVFR does. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -122,6 +123,7 @@
 
 <script src="js/entrance.js"></script>
 <script src="js/clutch.js"></script>
+<script src="js/master.js"></script>
 <script src="js/blocks.js"></script>
 <script src="js/nxt.js"></script>
 <script src="js/mechanism.js"></script>
@@ -141,6 +143,7 @@
 <script src="core/js/closerparts.js"></script>
 <script src="js/look.js"></script>
 <script src="js/operator.js"></script>
+<script src="js/masterparts.js"></script>
 <script src="js/monxt.js"></script>
 <script src="js/cab.js"></script>
 <script src="js/camparts.js"></script>

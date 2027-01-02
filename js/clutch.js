@@ -40,8 +40,9 @@ class DriveArm {
   };
   static LinkShut = 20 * Degree;
 
+  // One of those, or one made otherwise (master.js).
   constructor(kind = 'clutch') {
-    const k = DriveArm.Kinds[kind];
+    const k = (this.made = DriveArm.Kinds[kind] || kind);
     this.kind = kind;
     for (const name of ['crank', 'lower', 'upper', 'clutchLink', 'hubAt']) this[name] = k[name] * Inch;
     this.pivot = k.pivot.map((v) => v * Inch);
@@ -73,17 +74,23 @@ class DriveArm {
     this.turn(0);
   }
 
-  // The crank so far round from shut: where that puts the door and the clutch
-  // link, and how fast each moves with it.
-  turn(psi) {
-    const { crank, lower, upper, clutchLink, pivot, pulley, link } = this;
+  // How the arm leans with the crank so far round from shut, and how fast that
+  // changes with it.
+  leans(psi) {
+    const { crank, upper, pivot, pulley, link } = this;
     const phi = this.crankShut + this.way * psi, cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
     const kx = pulley[0] + crank * cosPhi, ky = pulley[1] + crank * sinPhi;
     const dx = kx - pivot[0], dy = ky - pivot[1], d = Math.hypot(dx, dy);
     const lean = Math.atan2(dy, dx) - Math.acos((upper * upper + d * d - link * link) / (2 * upper * d));
     const c = Math.cos(lean), s = Math.sin(lean);
     const ex = pivot[0] + upper * c - kx, ey = pivot[1] + upper * s - ky;
-    const leanRate = (this.way * crank * (ey * cosPhi - ex * sinPhi)) / (upper * (ey * c - ex * s));
+    return [lean, (this.way * crank * (ey * cosPhi - ex * sinPhi)) / (upper * (ey * c - ex * s))];
+  }
+
+  // Where that puts the door and the clutch link, and how fast each moves with
+  // the crank.
+  turn(psi) {
+    const { lower, clutchLink, pivot } = this, [lean, leanRate] = this.leans(psi), c = Math.cos(lean), s = Math.sin(lean);
     const rise = (pivot[1] - lower * s + this.hubDown) / clutchLink;
     this.angle = Math.asin(rise);
     const across = Math.cos(this.angle);
