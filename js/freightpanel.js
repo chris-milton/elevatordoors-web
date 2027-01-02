@@ -28,7 +28,7 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
       ['Its two motors', () => pounds(m().landing.motor)],
       ['Gate’s drive', () => hertz(c().gate)],
       ['Its motor', () => pounds(m().gate.motor)],
-      ['Buzzer', () => (c().buzzer ? (c().gate.way < 0 || c().settings.constant ? 'sounding' : `sounding, ${number(Math.max(0, c().settings.warning - c().warned), 1)} s to go`) : 'silent')],
+      ['Buzzer', () => (c().buzzer ? (c().gate.way < 0 || c().settings.constant ? 'sounding' : `sounding, ${number(Math.max(0, c().settings.warning - c().warned), 1)} s to go`) : c().settings.buzzer ? 'silent' : 'turned off')],
     ],
     interlock: [
       ['Retiring cam', () => { const { rise } = m().cam, all = Freight.RetiringCam.Lift; return m().cam.lifted ? 'lifted, clear of the roller' : rise < 0.06 * all ? 'dropped' : `${number(rise * Inches, 2)} in. up`; }],
@@ -87,6 +87,7 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
   const Switches = {
     doorway: [
       ['Light curtain', 'E', () => c().settings.lightCurtain, (x) => doors.setLightCurtain(x)],
+      ['Door closing buzzer', '', () => c().settings.buzzer, (x) => doors.setBoard('buzzer', x)],
       ['Close only while the button is held', '', () => c().settings.constant, (x) => doors.setBoard('constant', x)],
       ['Landing door and gate move together', '', () => c().settings.together, (x) => doors.setBoard('together', x)],
     ],

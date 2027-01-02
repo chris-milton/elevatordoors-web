@@ -38,7 +38,7 @@ const FreightControl = (() => {
     static Full = Full;
     static Settings = {
       doorOpen: 99, doorClose: 99, gateOpen: 99, gateClose: 85, low: 50, nudging: 50, torque: 60,
-      warning: 5, follow: 67, lightCurtain: true, together: false, constant: false,
+      warning: 5, buzzer: true, follow: 67, lightCurtain: true, together: false, constant: false,
     };
     static Adjust = {
       doorOpen: [30, 100], doorClose: [30, 100], gateOpen: [30, 100], gateClose: [30, 100], low: [15, 80], nudging: [15, 60],
@@ -65,7 +65,7 @@ const FreightControl = (() => {
       this.reversals = this.stalls = 0;
       this.stuck = '';  // what stalled: the lock, the landing door or the gate
     }
-    fresh() { return { speed: 0, target: 0, zone: 'shut', mark: 0, stall: 0 }; }
+    fresh() { return { at: 0, speed: 0, target: 0, zone: 'shut', mark: 0, stall: 0 }; }
 
     enter(state) {
       this.state = state;
@@ -136,9 +136,10 @@ const FreightControl = (() => {
         case 'closing': {
           this.cam = false;
           if (this.request === 'nudge') this.nudging = true;
-          // Told to by hand, they need no warning.
-          const wait = s.constant ? 0 : s.warning;
-          this.buzzer = !s.constant || this.nudging;
+          // Told to by hand, they need no warning. With the buzzer turned off they don't
+          // wait for it either, and it sounds only when they nudge.
+          const sounds = this.nudging || (s.buzzer && !s.constant), wait = s.constant || !sounds ? 0 : s.warning;
+          this.buzzer = sounds;
           this.warned += dt;
           const warned = this.warned >= wait;
           gateWay = warned ? -1 : 0;
@@ -165,6 +166,7 @@ const FreightControl = (() => {
           break;
       }
       if (!here) doorWay = 0;
+      if (this.state !== 'closing') this.buzzer = false;
 
       const doorDrive = this.drive(dt, this.door, doorWay, Full.door, doorWay > 0 ? s.doorOpen : s.doorClose, BiParting.Rated);
       const gateDrive = this.drive(dt, this.gate, gateWay, Full.gate, gateWay > 0 ? s.gateOpen : this.nudging ? min(s.nudging, s.gateClose) : s.gateClose, CarGate.Rated);
@@ -320,6 +322,6 @@ class FreightSimulation {
   get atRest() {
     const { mechanism: m, control: c } = this, s = c.state;
     const settled = (s === 'closed' && c.request !== 'open') || (s === 'open' && c.request === 'open') || s === 'off' || s === 'stalled' || s === 'stranded';
-    return settled && m.atRest && !m.pry && !m.key && !m.push && Math.abs(c.door.speed - c.door.target) < 1e-6 && Math.abs(c.gate.speed - c.gate.target) < 1e-6;
+    return settled && m.atRest && !m.pry && !m.shut && !m.key && !m.push && Math.abs(c.door.speed - c.door.target) < 1e-6 && Math.abs(c.gate.speed - c.gate.target) < 1e-6;
   }
 }

@@ -121,9 +121,11 @@ const FreightScene = (() => {
   };
 
   return class FreightScene {
-    constructor() {
-      this.root = new Part();
-      this.lamps = {};
+    // In a building with other floors over and under it: how far its piece of the
+    // wall goes, and its rails; whether it has the door's own buttons on the wall;
+    // and whether the cab has its own panel.
+    constructor({ wall = [-1.55, 4.72], rails = [GuideFoot, GuideTop], station = true, panel = true } = {}) {
+      Object.assign(this, { root: new Part(), lamps: {}, wallFrom: wall, railsFrom: rails, station, panel });
       this.buildLanding();
       this.buildSections();
       this.buildOperators();
@@ -138,6 +140,10 @@ const FreightScene = (() => {
     // How much there is to light: the renderer's room for it.
     static Room = { middle: [0, 1.5, 0.9], radius: 4.3, deep: 9, whole: 4, beyond: 14 };
     static CarDoorFace = Z.gate[0];
+    // How wide its piece of the hoistway's wall is, and how far its rails go.
+    static Wall = [-1.98, 1.98];
+    static Rails = [GuideFoot, GuideTop];
+    static Paint = { DoorGray, GateGray, SillSteel };
     // Nearer than this its parts are named, and not only its assemblies.
     static Near = 3.2;
     static Places = { Platform, Z, Wide, SheaveY, InnerX, OuterX, LockX, RollerY, RollerR, CamFace, GateFoot, GateTop, Bar, HookY, Weight };
@@ -147,28 +153,20 @@ const FreightScene = (() => {
     // The hoistway's wall, with its steel frame round the opening, the landing's
     // floor, and what is on the wall there.
     buildLanding() {
-      const walls = (this.walls = new Part(this.root)), x = 1.98, y0 = -1.55, y1 = 4.72;
+      const walls = (this.walls = new Part(this.root)), [, x] = FreightScene.Wall, [y0, y1] = this.wallFrom, [foot, head] = this.railsFrom;
       const w = H + 0.05, over = Hd + 0.05;
       walls.put(Block, plate(rect(-x, y0, x, y1), -0.25, 0, { holes: [rect(-w, -0.2, w, over)], bevel: 0.002 }));
       walls.put(Plaster, plate([[-x, 0], [-w, 0], [-w, over], [w, over], [w, 0], [x, 0], [x, y1], [-x, y1]], -0.262, -0.25));
       walls.put(DoorGray, box(-w, 0, -0.27, -H, over, 0.008), box(H, 0, -0.27, w, over, 0.008), box(-H, Hd, -0.27, H, over, 0.008),
                 box(-H - 0.1, 0, -0.276, -H, Hd + 0.1, -0.262), box(H, 0, -0.276, H + 0.1, Hd + 0.1, -0.262), box(-H, Hd, -0.276, H, Hd + 0.1, -0.262));
       // Its flanges on the hoistway's side, that the guide rails are bolted to.
-      for (const way of [-1, 1]) walls.put(GrayPaint, across(way, H + 0.03, GuideFoot, 0, H + 0.125, GuideTop, 0.0095));
+      for (const way of [-1, 1]) walls.put(GrayPaint, across(way, H + 0.03, foot, 0, H + 0.125, head, 0.0095));
 
-      // What it is, over it, and the buttons beside it.
+      // What it is, over it, and any buttons beside it.
       walls.put(BlackSteel, box(-0.62, Hd + 0.17, -0.27, 0.62, Hd + 0.33, -0.262));
       const back = (shape) => { const f = ([a, b, c]) => [-a, b, -c]; return shape.map(f, f); };
       walls.put(WhitePlastic, back(Lettering.words('FREIGHT ELEVATOR', 0, Hd + 0.25, 0.085, 0.2712)));
-      const cx = -(H + 0.32), face = -0.268;
-      walls.put(Stainless, box(cx - 0.065, 0.98, face, cx + 0.065, 1.36, -0.262, 0.001));
-      const station = [['OPEN', 1.3, 'hallOpen', [0.2, 0.9, 0.4]], ['CLOSE', 1.2, 'hallClose', [0.95, 0.9, 0.78]], ['STOP', 1.08]];
-      for (const [text, y, name, color] of station) {
-        walls.put(Bright, discAt(cx, y, 0.021, face - 0.003, face, { bore: 0.0155 }));
-        walls.put(name ? this.lampFor(name, color) : StopRed, name ? discAt(cx, y, 0.015, face - 0.005, face) : discAt(cx, y, 0.026, face - 0.024, face - 0.012, { bevel: 0.004 }));
-        if (!name) walls.put(StopRed, discAt(cx, y, 0.013, face - 0.014, face));
-        walls.put(DialInk, back(Lettering.words(text, -cx, y - 0.043, 0.014, -face + 0.0003)));
-      }
+      if (this.station) this.buildStation(walls, back);
       // The key box of the emergency unlocking device, level with the interlock,
       // its chain going through the wall to the arm.
       const ky = 1.5;
@@ -194,15 +192,28 @@ const FreightScene = (() => {
       floor.put(SillSteel, box(-H - 0.04, -0.1, -0.1, H + 0.04, 0, 0, 0.002));
     }
 
+    // The door's own buttons beside it.
+    buildStation(walls, back) {
+      const cx = -(H + 0.32), face = -0.268;
+      walls.put(Stainless, box(cx - 0.065, 0.98, face, cx + 0.065, 1.36, -0.262, 0.001));
+      const station = [['OPEN', 1.3, 'hallOpen', [0.2, 0.9, 0.4]], ['CLOSE', 1.2, 'hallClose', [0.95, 0.9, 0.78]], ['STOP', 1.08]];
+      for (const [text, y, name, color] of station) {
+        walls.put(Bright, discAt(cx, y, 0.021, face - 0.003, face, { bore: 0.0155 }));
+        walls.put(name ? this.lampFor(name, color) : StopRed, name ? discAt(cx, y, 0.015, face - 0.005, face) : discAt(cx, y, 0.026, face - 0.024, face - 0.012, { bevel: 0.004 }));
+        if (!name) walls.put(StopRed, discAt(cx, y, 0.013, face - 0.014, face));
+        walls.put(DialInk, back(Lettering.words(text, -cx, y - 0.043, 0.014, -face + 0.0003)));
+      }
+    }
+
     // Which floor it is, on a plate on either jamb.
     nameFloor(text, main = false) { this.jambs = JambPlate.put(this.walls, text, { half: H, z: -0.158, main }); }
 
     // The two sections in their rails.
     buildSections() {
-      const guides = new Part(this.root), [r0, r1] = Rail, [z0, z1] = Z.rail;
+      const guides = new Part(this.root), [r0, r1] = Rail, [z0, z1] = Z.rail, [foot, head] = this.railsFrom;
       for (const way of [-1, 1]) {
-        guides.put(RailSteel, across(way, r1 - 0.005, GuideFoot, z0, r1, GuideTop, z1, 0.0008), across(way, r0, GuideFoot, z0, r1, GuideTop, z0 + 0.004, 0.0008), across(way, r0, GuideFoot, z1 - 0.004, r1, GuideTop, z1, 0.0008));
-        for (let y = GuideFoot + 0.15; y < GuideTop; y += 0.62) guides.put(Zinc, at(bolt(0, 0, 0, 0.009), way * 1.337, y, 0.0095));
+        guides.put(RailSteel, across(way, r1 - 0.005, foot, z0, r1, head, z1, 0.0008), across(way, r0, foot, z0, r1, head, z0 + 0.004, 0.0008), across(way, r0, foot, z1 - 0.004, r1, head, z1, 0.0008));
+        for (let y = foot + 0.15; y < head; y += 0.62) guides.put(Zinc, at(bolt(0, 0, 0, 0.009), way * 1.337, y, 0.0095));
         // What the lower section's bar comes down on, adjusted by a bolt.
         const y = Bar[0] - T;
         guides.put(GrayPaint, across(way, r1, y - 0.1, 0.03, r1 + 0.008, y - 0.02, 0.098), across(way, r1, y - 0.045, 0.06, r1 + 0.055, y - 0.035, 0.098));
@@ -351,7 +362,7 @@ const FreightScene = (() => {
     // The car's platform and what stands on it: the cab and the gate's rails.
     buildCar() {
       this.car = new Part(this.root);
-      this.cab = new FreightCab(this.car, Platform);
+      this.cab = new FreightCab(this.car, Platform, { panel: this.panel });
     }
 
     // The gate, its counterweight and operator, the rails they run on, and what
@@ -556,8 +567,10 @@ const FreightScene = (() => {
       contact('gateSwitch', m.gateSwitch);
       contact('curtain', !(m.obstructionIn && c.settings.lightCurtain));
       show('buzzer', c.buzzer && (c.settings.constant || Math.floor(m.time * 2.5) % 2 === 0));
-      show('hallOpen', c.request === 'open' && c.state !== 'off');
-      show('hallClose', c.state === 'closing');
+      if (this.station) {
+        show('hallOpen', c.request === 'open' && c.state !== 'off');
+        show('hallClose', c.state === 'closing');
+      }
 
       // The doorway.
       this.pallet.visible = m.obstruction === 'hand';
@@ -584,7 +597,7 @@ const FreightScene = (() => {
         add('rubber astragal', 0.55, Hm + l.up + 0.004, 0.012);
         if (l.up < T - 0.35) add('wire-glass window', 0.78, 1.64 + l.up, Z.sheet[0]);
         add('entrance frame', H + 0.06, 2, -0.276);
-        add('open, close and stop buttons', -(H + 0.32), 1.3, -0.27);
+        if (this.station) add('open, close and stop buttons', -(H + 0.32), 1.3, -0.27);
         add('key box of the unlocking device', LockX, 1.5, -0.3);
         if (this.jambs) { const [x, y, depth] = this.jambs[aside < 0 ? 1 : 0]; add('braille plate', x, y, depth); }
         return out;

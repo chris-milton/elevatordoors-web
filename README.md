@@ -71,6 +71,7 @@ On the freight entrance only the cab is see-through. The gate is wire mesh, whic
   - Opening: the cam drops, the arm swings clear, the landing door starts, and the gate follows once the door is two thirds open. Closing: a buzzer sounds for 5 s, the gate comes down, and the landing door starts once the gate is two thirds shut. Then the cam lifts and the arm swings home.
   - The light curtain holds them open, and after 20 s they nudge. With it off, the gate stalls on what is under it and goes back up. `B` puts a loaded pallet on the sills, or a force gauge under the gate.
   - They can be made to close only while the button is held. Let go of it, and they open again.
+  - The closing buzzer can be turned off, and the 5 s go with it. It still sounds when they nudge.
   - The landing door has power only with the car there, and nothing else closes it. The unlocking chain in the landing's key box swings the arm clear by hand, and with the car away the door can then be pulled open. It stays open till the car is back.
   - Without power the cam falls, which unlocks the door, and it stays wherever it is put.
 - **The rest:** the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.

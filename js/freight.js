@@ -104,10 +104,11 @@ const Freight = (() => {
 
     // On by a moment: what the drive feeds the motors, where the retiring cam
     // has the roller (nothing if it is out of reach), and hands on it: pulling
-    // the sections apart, and on the unlocking chain. Under is how far up
+    // the sections apart, or together by their straps, and on the unlocking
+    // chain. Under is how far up
     // something standing in the doorway holds the upper section, and over how
     // far down it holds the lower one.
-    step(dt, drive, cam, { pry = false, key = false, under = -1, over = Infinity } = {}) {
+    step(dt, drive, cam, { pry = false, shut = false, key = false, under = -1, over = Infinity } = {}) {
       const B = BiParting, { settings: s } = this, [k, c] = B.Chain;
       const M = this.section, lower = M + s.balance, W = M * G;
       const friction = B.Friction * s.friction;
@@ -129,7 +130,7 @@ const Freight = (() => {
       const { Teeth } = B;
       if (this.caught >= 0 && (this.down < Teeth[this.caught] - 0.0004 || !this.engaged)) this.caught = -1;
       const catching = this.caught >= 0 ? struck(3e6, 2.5e4, this.down - Teeth[this.caught], this.downV) : 0;
-      const hand = byHand(pry, 560, (this.upV + this.downV) / 2, 0.45);
+      const hand = byHand(pry, 560, (this.upV + this.downV) / 2, 0.45) - byHand(shut, 560, -(this.upV + this.downV) / 2, 0.45);
       const lifted = struck(6e4, 900, under - this.up, -this.upV), loaded = min(4000, struck(6e4, 900, over < Infinity ? over - this.down : -1, -this.downV));
 
       const upA = (inner - M * G + pressed - held + hand - bumper + lifted - rub(friction + bind(this.up), this.upV)) / M;
@@ -272,8 +273,8 @@ const Freight = (() => {
 // or near it, and what may stand in the doorway.
 class FreightMechanism {
   // How high what stands in the doorway is: a loaded pallet on the sills, or a
-  // force gauge under the gate at half its travel.
-  static Heights = { hand: 1.19, gauge: Freight.GateTravel / 2 };
+  // force gauge under the gate at half its travel. An elevator has people too.
+  static Heights = { hand: 1.19, gauge: Freight.GateTravel / 2, person: 1.75 };
   static Entrance = { key: 'freight', name: 'Freight, bi-parting', travel: Freight.Travel };
   static Adjust = {
     weight: [0.6, 1.6], balance: [-40, 40], gateWeight: [0.6, 1.6], friction: [0.3, 4],
@@ -305,7 +306,7 @@ class FreightMechanism {
     this.gate.reset();
     this.cam.reset();
     this.z = this.zTarget = 0;
-    this.pry = this.key = this.push = this.reaching = false;
+    this.pry = this.shut = this.key = this.push = this.reaching = false;
     this.setObstruction('none');
   }
 
@@ -327,8 +328,8 @@ class FreightMechanism {
   get gateSwitch() { return this.gate.closed; }
   get doorsProved() { return this.doorClosed && this.doorLock && this.gateSwitch; }
 
-  // The pallet goes in once there is room under the gate and the door and the
-  // sills are down; the gauge as soon as the gate is over it.
+  // The pallet, or a person, goes in once there is room under the gate and the
+  // door and the sills are down; the gauge as soon as the gate is over it.
   place() {
     const { obstruction, landing, gate } = this;
     if (obstruction === 'none') return (this.obstructionIn = false);
@@ -341,7 +342,7 @@ class FreightMechanism {
 
   step(dt, drive) {
     const { landing, gate, cam } = this, h = FreightMechanism.Heights[this.obstruction];
-    const there = this.place(), pallet = there && this.obstruction === 'hand';
+    const there = this.place(), onSills = there && this.obstruction !== 'gauge';
     // The car creeps to where it was sent.
     const off = this.zTarget - this.z, most = 0.1 * dt;
     this.z += Math.abs(off) < most ? off : Math.sign(off) * most;
@@ -349,8 +350,8 @@ class FreightMechanism {
     const reach = cam.push(this.z);
     cam.step(dt, drive.cam, reach > landing.arm ? Freight.BiParting.Arm.spring[0] + Freight.BiParting.Arm.spring[1] * landing.arm : 0);
     landing.step(dt, drive.door, reach, {
-      pry: this.pry, key: this.key,
-      under: pallet ? h - Freight.Height / 2 : -1, over: pallet ? Freight.Travel : Infinity,
+      pry: this.pry, shut: this.shut, key: this.key,
+      under: onSills ? h - Freight.Height / 2 : -1, over: onSills ? Freight.Travel : Infinity,
     });
     gate.step(dt, drive.gate, { push: this.push, under: there ? h - this.z : -1 });
     this.time += dt;

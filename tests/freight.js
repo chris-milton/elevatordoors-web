@@ -165,6 +165,26 @@ function FreightTests(test, check) {
     check(doors.control.state === 'open', 'it did not open with the car back');
   });
 
+  test('Freight: with the buzzer turned off they close without it or its wait, and nudging sounds it still', () => {
+    const doors = opened(), m = doors.mechanism, c = doors.control;
+    doors.setBoard('buzzer', false);
+    doors.close();
+    const from = m.time;
+    let sounded = false, began = -1;
+    run(doors, 40, () => c.state === 'closed', () => { sounded ||= c.buzzer; if (began < 0 && m.gate.up < GateTravel - 0.02) began = m.time - from; });
+    check(!sounded, 'it sounded');
+    check(began > 0 && began < 2.5, `the gate started after ${began.toFixed(1)} s`);
+    settle(doors);
+    check(doors.sim.doorsProved, 'they are not shut and locked');
+    const held = opened();
+    held.setBoard('buzzer', false);
+    held.setObstruction('hand');
+    held.close();
+    run(held, 30, () => held.control.nudging);
+    run(held, 1);
+    check(held.control.nudging && held.control.buzzer, 'they nudge without a sound');
+  });
+
   test('Freight: something before the light curtain holds them open, and then they nudge', () => {
     const doors = opened(), c = doors.control;
     doors.setObstruction('hand');
