@@ -1024,6 +1024,8 @@ const Scene = (() => {
     }
 
     static CarDoorFace = Z.carDoor[0];
+    static Near = 1.6;
+    static Room = Renderer.Entrance;
     static Places = { Hd, R };
   };
 })();

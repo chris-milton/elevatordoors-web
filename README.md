@@ -1,6 +1,6 @@
 # Elevator Doors 3D
 
-A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors; a GAL MOVFR operator with a choice of two interlocks (GAL's LWZ-2 with its clutch, or a Westinghouse E5A with a fixed vane), or a GAL MONXT with its own; the closer, and the cab behind them. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
+A physics simulation of an elevator entrance, in three dimensions, in a web page: center-opening, single-slide or two-speed doors; a GAL MOVFR operator with a choice of two interlocks (GAL's LWZ-2 with its clutch, or a Westinghouse E5A with a fixed vane), or a GAL MONXT with its own; the closer, and the cab behind them. Or a freight entrance: vertical bi-parting doors, the car’s gate, and a freight cab. It grew from [elevatordoors](https://github.com/chris-milton/elevatordoors), the Windows app.
 
 Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: nothing to install, no web server and no network, and it can be copied anywhere by itself. It needs WebGL 2, which current browsers have.
 
@@ -22,6 +22,8 @@ Open `elevator-doors-3d.html` in a browser. It is the whole thing in one file: n
 | Shadows, off for a slower graphics card | `S` |
 
 With see-through on, the car door, its brackets, the clutch's base and the whole cab but its floor and operating panel are drawn clear and in outline, since from the car they stand in front of everything worth seeing. With it off, the cab's walls are solid, and left out on whichever side it is looked at from.
+
+On the freight entrance only the cab is see-through. The gate is wire mesh, which is seen through anyway.
 
 `D` cycles the doors, `Y` goes to the next kind of doors, `I` changes the interlock, `Shift+I` the operator, and `F1` lists the rest of the keys.
 
@@ -60,6 +62,17 @@ With see-through on, the car door, its brackets, the clutch's base and the whole
   - Spread, the lever is on dead center and a locking arm holds it there. Closing, an angle on the header pushes that arm over in the last 3/8 in., and the belt goes on to fold the clutch and drop both keepers.
   - On center-opening doors each interlock has a rocker too. The clutch's keeper pushes it up behind a fixed keeper on the other panel, so both panels are locked. On the car door each panel hangs from the belt by a lever of its own.
 - **The closer weight,** drawn by chance each time the page is opened, from 0.7 to 1.5 times its usual 9.9 lb, as no two in a real building are alike. The weakest still shuts and locks the door by itself from anywhere. It can be made heavier or lighter, and **Reset** goes back to what was drawn.
+- **The freight entrance,** 8 ft wide by 8 ft high, with a car 10 ft deep:
+  - The landing door is two steel sections, one above the other, each the other's counterweight. Two chains over sheaves join them, so one goes up as the other comes down. A motor on each sheave drives them, and an encoder tells the board how far they are.
+  - Open, the lower section's top is the sill that trucks roll over. A rubber astragal on the upper section's edge meets it when they shut, and a spring latch at each corner holds the two together.
+  - The car's gate is one section of wire mesh, 6 ft high, lifted by chains, with its counterweight beside the opening and its own motor.
+  - The interlock stands beside the opening. A hook on the lower section's hanger bar hangs over a ratchet on the locking arm. Locked, the door gives 5/16 in. and the ratchet has it. The bridge on the arm's head makes the lock contact, and the door has a contact of its own.
+  - A retiring cam on the car unlocks it. Its motor holds it up and back while the car runs. Let go of, it drops by its own weight, swings out on its links and pushes the roller over. It reaches the roller within about 9 in. of the landing, and not past 10.
+  - Opening: the cam drops, the arm swings clear, the landing door starts, and the gate follows once the door is two thirds open. Closing: a buzzer sounds for 5 s, the gate comes down, and the landing door starts once the gate is two thirds shut. Then the cam lifts and the arm swings home.
+  - The light curtain holds them open, and after 20 s they nudge. With it off, the gate stalls on what is under it and goes back up. `B` puts a loaded pallet on the sills, or a force gauge under the gate.
+  - They can be made to close only while the button is held. Let go of it, and they open again.
+  - The landing door has power only with the car there, and nothing else closes it. The unlocking chain in the landing's key box swings the arm clear by hand, and with the car away the door can then be pulled open. It stays open till the car is back.
+  - Without power the cam falls, which unlocks the door, and it stays wherever it is put.
 - **The rest:** the relating cables, the car's level and the unlocking zone, a hand or a force gauge in the doorway, and two faults.
 
 Two adjustments are the GAL clutch's own: its cam, a few degrees up or down from GAL's setting, and the zone lock's cam along the track. The E5A has two others: where the vane is bolted along the car door, and the opening block's stop bolt. With the bolt too far out the hook can't lift clear, and the doors stall. The MONXT has its release roller's stop screw. Farther out, more of the clutch's movement goes to the hoistway door's keeper and less to the car door's. Too far either way and one of them stays locked.
@@ -71,6 +84,7 @@ It takes 10,000 steps a second, in SI units, and shows Imperial ones.
 - **GAL's manuals** ([LWZ-2](https://www.gal.com/wp-content/uploads/2019/05/LWZ-2-INSTRUCTIONS-MANUAL_1.pdf), [MOVFR](https://www.gal.com/wp-content/uploads/2019/05/MOVFR-Installation-Manual.pdf), and the MONXT's, DOC-0137N): what each part of the clutch has done by each quarter inch of travel, its cam's setting, its clearances, the operator's arm lengths for 42 in. openings, where its cams are set, and its speeds from the factory. For the MONXT: the motor's rating, how far the belt goes to work the clutch, its high and nudging speeds and closing torque, the energy it closes the doors with, and what each part of its clutch and interlocks does.
 - **Scaled from the figures in those manuals:** the sizes and places of the clutch's base, the vanes and their arms, and of the operator's plate, pulleys, box, motor and board; and all of the MONXT, its clutch and its interlocks.
 - **The E5A:** how it works is from Westinghouse's patent for this kind of lock ([US 3,447,637](https://patents.google.com/patent/US3447637A/en)). Where it stands on the door, the space between its blocks and the vane's clearances are from TK Elevator's [LD-16 door operator manual](https://shop-us.tkelevator.com/media/download_files/component_manuals/ld_16_udo_mod.pdf), and its looks from photographs. The inside of the lock box, the key's rod, the weights, the springs and the exact strokes are this simulation's own.
+- **The freight entrance:** how its parts go together, its clearances, the interlock's settings and the order things happen in are from [The Peelle Company](https://www.peelledoor.com/)'s guides to installing and maintaining its doors, gates and interlocks, and from a patent of 1942 ([US 2,300,630](https://patents.google.com/patent/US2300630A/en)). The speeds, the warning, how far along the one must be before the other starts, and when the door counts as closed are from the elevator code ([ASME A17.1-2004](https://archive.org/details/gov.law.asme.a17.1.2004), 2.12 and 2.13). The weights, the motors, the cam's shape, the sizes the guides leave out, the looks and the cab are this simulation's own.
 - **This simulation's own:** the springs' loads, the weights, the zone lock's small levers, the cab, and all the rest, chosen to behave like the real thing.
 
 Where it departs from GAL's:
@@ -95,25 +109,28 @@ It is no guide to adjusting a real door.
 | `js/blocks.js` | The E5A's blocks and the fixed vane |
 | `js/nxt.js`, `beltcontrol.js` | The MONXT's belt, clutch and car door interlock, and its board |
 | `js/mechanism.js`, `control.js`, `simulation.js`, `doors.js` | The rest of the physics, the control board, a cycle's measurements, and what the page asks of them |
+| `js/freight.js`, `freightcontrol.js` | The freight entrance's physics, its board and measurements. Each landing's door, the gate and the cam are separate, so that a car can have one gate for many landings |
 | `js/look.js` | What the drawing is made of: metals, paints, lamps, and small parts used over and over |
 | `js/operator.js` | The MOVFR |
 | `js/monxt.js` | The MONXT, its clutch and its interlocks |
 | `js/cab.js` | The cab |
 | `js/scene.js` | The entrance, part by part, and its pose |
+| `js/freightscene.js`, `freightcab.js` | The freight entrance and its cab |
+| `js/freightpanel.js` | What the page's panel shows for it |
 | `js/app.js` | The page |
 | `core/js` | What draws it, turns the view and puts up the labels: [elevator-core](https://github.com/chris-milton/elevator-core), a submodule |
 
-It uses no libraries. Nothing before `app.js` in that list knows about the page, so another app can use the doors as they are: `new Doors()` runs them, and `new Scene(Entrance.two)` draws them. Clone it with `git clone --recurse-submodules https://github.com/chris-milton/elevatordoors-web.git`.
+It uses no libraries. Nothing before `app.js` in that list knows about the page, so another app can use the doors as they are: `new Doors()` runs them, and `new Scene(Entrance.two)` draws them, or `new FreightScene()` the freight entrance. Clone it with `git clone --recurse-submodules https://github.com/chris-milton/elevatordoors-web.git`.
 
 ## Tests
 
 `python core/bin/serve.py`, then open <http://localhost:8138/tests/index.html>.
 
-They hold the clutch to its manual: the timing of its parts opening and closing, its cam's setting, and its zone lock at a landing, away from one, and lifted by hand. They hold the E5A to its order, its hook to its keeper, and the hoistway door to its vane. They hold the MONXT to the order in which it unlocks and locks both doors, to staying shut away from a landing, and to going on again after the power, a hand or the car leaving has caught it at any moment. They run every kind of doors, and hold each to the code's closing energy and force, and the operator to its manual's arm lengths and cam settings. Then they measure the drawing itself through whole cycles: that the vanes meet the rollers where the physics has them, that the cam rolls on its roller, that the beak and zone lock catch and clear, that the operator's crank, links, arms and chain stay joined, and that the car can pass a landing. `?part=2/4` runs the second quarter of them, so several pages can share the work.
+They hold the clutch to its manual: the timing of its parts opening and closing, its cam's setting, and its zone lock at a landing, away from one, and lifted by hand. They hold the E5A to its order, its hook to its keeper, and the hoistway door to its vane. They hold the MONXT to the order in which it unlocks and locks both doors, to staying shut away from a landing, and to going on again after the power, a hand or the car leaving has caught it at any moment. They run every kind of doors, and hold each to the code's closing energy and force, and the operator to its manual's arm lengths and cam settings. Then they measure the drawing itself through whole cycles: that the vanes meet the rollers where the physics has them, that the cam rolls on its roller, that the beak and zone lock catch and clear, that the operator's crank, links, arms and chain stay joined, and that the car can pass a landing. They hold the freight entrance to the code's order and speeds, its interlock to its guide, and its drawing to both: that the sections meet, that the hook and ratchet catch and clear, that the cam is on the roller and the bridge on its contacts just when they should be, and that nothing on the car comes near what is on the wall. `?part=2/4` runs the second quarter of them, so several pages can share the work.
 
 ## Links
 
-The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two), `interlock` (gal, e5a), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `closers` (0 to 0.99, for the same closer weight each time, or `alike` for the usual one), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
+The address can set where it starts: `?doors=two&look=interlock`, or `?cycle=2&from=landing`. It takes `doors` (center, single, two, freight), `interlock` (gal, e5a), `operator` (movfr, monxt), `car` (inches above the landing), `open`, `cycle` (seconds in, paused), `obstruction` (hand, gauge), `closers` (0 to 0.99, for the same closer weight each time, or `alike` for the usual one), `from` (car, front, landing, edge, above), `look=interlock`, `at` (inches across, up, out) with `distance`, and `labels`, `phantom`, `cab` and `walls` (0 or 1).
 
 ## License
 

@@ -52,6 +52,7 @@
     <option value="center">Center opening</option>
     <option value="single">Single slide</option>
     <option value="two">Two-speed</option>
+    <option value="freight">Freight, vertical bi-parting</option>
   </select>
 
   <h2 id="operator-heading">The operator</h2>
@@ -74,7 +75,8 @@
 
   <h2>The last cycle</h2>
   <dl id="cycle-readings"></dl>
-  <p class="note">The code’s limits: 7.4 ft·lbf average closing (2.6 nudging), 17 ft·lbf at any point (5.9 nudging), and 30 lbf to hold the doors from closing.</p>
+  <p class="note" data-doors="freight">The code’s limits where the doors close by themselves: 2 ft/s on the average for the gate, 1 ft/s for each section of the landing door, a buzzer for 5 s first, and neither starts till the other is two thirds of its way.</p>
+  <p class="note" data-doors="across">The code’s limits: 7.4 ft·lbf average closing (2.6 nudging), 17 ft·lbf at any point (5.9 nudging), and 30 lbf to hold the doors from closing.</p>
 
   <h2 id="doorway-heading">The doorway</h2>
   <select id="obstruction" aria-labelledby="doorway-heading">
@@ -108,7 +110,8 @@
 
   <h2>Faults</h2>
   <div id="faults-switches"></div>
-  <p class="note">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+  <p class="note" data-doors="freight">An 8 ft by 8 ft freight entrance, its car 10 ft deep. The workings, clearances and order of things follow the installation guides and a 1942 patent for such doors, and the elevator code. The weights, the motors and the looks are this simulation’s own.</p>
+  <p class="note" data-doors="across">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -124,6 +127,8 @@
 <script src="js/control.js"></script>
 <script src="js/beltcontrol.js"></script>
 <script src="js/simulation.js"></script>
+<script src="js/freight.js"></script>
+<script src="js/freightcontrol.js"></script>
 <script src="js/doors.js"></script>
 <script src="core/js/closers.js"></script>
 <script src="core/js/shapes.js"></script>
@@ -135,6 +140,9 @@
 <script src="js/monxt.js"></script>
 <script src="js/cab.js"></script>
 <script src="js/scene.js"></script>
+<script src="js/freightcab.js"></script>
+<script src="js/freightscene.js"></script>
+<script src="js/freightpanel.js"></script>
 <script src="core/js/camera.js"></script>
 <script src="core/js/labels.js"></script>
 <script src="core/js/frames.js"></script>

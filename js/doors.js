@@ -21,13 +21,17 @@ const Doors = (() => {
   };
   // The MONXT's motor turns more slowly, and pulls harder.
   const BeltLimits = { highOpen: ['control', 10, 45], highClose: ['control', 6, 30], nudging: ['control', 3, 12], closeTorque: ['control', 1, Nxt.RatedTorque] };
+  const FreightLimits = Object.fromEntries([['mechanism', FreightMechanism], ['control', FreightControl]].flatMap(([part, { Adjust }]) => Object.entries(Adjust).map(([name, range]) => [name, [part, ...range]])));
 
   return class Doors {
     static Limits = Limits;
     static Obstructions = ['none', 'hand', 'gauge'];
 
     constructor() {
-      this.sim = new Simulation();
+      // The doors that slide across; the freight doors are made when they are
+      // first wanted.
+      this.across = this.sim = new Simulation();
+      this.freight = null;
       this.cycling = false;
       this.paused = false;
       this.slow = false;
@@ -49,9 +53,12 @@ const Doors = (() => {
       this.onchange();
     }
 
-    // An adjustment's limits, with the operator that is on.
-    limits(name) { return (this.mechanism.belt && BeltLimits[name]) || Limits[name]; }
-    get(name) { return this[Limits[name][0]].settings[name]; }
+    // An adjustment's limits, with the doors and the operator that are on, and
+    // none if it is not one of theirs.
+    limits(name) {
+      return this.sim === this.freight ? FreightLimits[name] : (this.mechanism.belt && BeltLimits[name]) || Limits[name];
+    }
+    get(name) { return this[this.limits(name)[0]].settings[name]; }
     set(name, value) {
       const [part, lo, hi] = this.limits(name);
       this[part].configure({ ...this[part].settings, [name]: clamp(value, lo, hi) });
@@ -62,8 +69,10 @@ const Doors = (() => {
       this.mechanism.configure({ ...this.mechanism.settings, [name]: on });
       this.wake();
     }
-    setLightCurtain(on) {
-      this.control.configure({ ...this.control.settings, lightCurtain: on });
+    setLightCurtain(on) { this.setBoard('lightCurtain', on); }
+    // One of the controller's own switches.
+    setBoard(name, on) {
+      this.control.configure({ ...this.control.settings, [name]: on });
       this.wake();
     }
 
@@ -77,6 +86,9 @@ const Doors = (() => {
     open() { this.request('open'); }
     close() { this.request('close'); }
     nudge() { this.request('nudge'); }
+    // The Close button let go. The freight doors, set to close only while it is
+    // held, open again unless they are shut.
+    letGo() { if (this.sim === this.freight && this.control.settings.constant && this.control.state !== 'closed') this.open(); }
     // A stop's cycle: open, dwell, close.
     cycle() { this.request('open', true); }
     get command() { return this.cycling && this.control.request === 'open' ? 'cycle' : this.control.request; }
@@ -93,11 +105,17 @@ const Doors = (() => {
     setEntrance(key) { this.fit(key); }
     setInterlock(key) { this.fit(undefined, key); }
     setOperator(key) { this.fit(undefined, undefined, key); }
-    fit(entrance = this.mechanism.entrance.key, interlock = this.mechanism.coupled, operator = this.mechanism.operator) {
-      const m = this.mechanism;
-      if (entrance === m.entrance.key && interlock === m.coupled && operator === m.operator) return;
-      const power = this.sim.power;
-      this.sim.fit(entrance, interlock, operator);
+    fit(entrance = this.mechanism.entrance.key, interlock = this.across.mechanism.coupled, operator = this.across.mechanism.operator) {
+      const m = this.across.mechanism, freight = entrance === 'freight', power = this.sim.power;
+      if (freight) {
+        if (this.sim === this.freight) return;
+        this.sim = this.freight ||= new FreightSimulation();
+        this.sim.reset();
+      } else {
+        if (this.sim === this.across && entrance === m.entrance.key && interlock === m.coupled && operator === m.operator) return;
+        this.sim = this.across;
+        this.sim.fit(entrance, interlock, operator);
+      }
       this.sim.power = power;
       this.cycling = false;
       this.wake();
@@ -152,7 +170,7 @@ const Doors = (() => {
     // Everything back as it was at the start. The doors, interlock and operator
     // fitted stay.
     reset() {
-      this.mechanism.configure(Mechanism.defaults());
+      this.mechanism.configure(this.mechanism.constructor.defaults());
       this.control.configure(this.control.constructor.defaults(this.mechanism));
       this.sim.reset();
       this.cycling = false;

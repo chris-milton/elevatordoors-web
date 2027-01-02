@@ -41,6 +41,7 @@
   MonxtTests(test, check);
   EntranceTests(test, check);
   ShapeTests(test, check);
+  FreightTests(test, check);
   FrameTests({ test, check });
 
   show();

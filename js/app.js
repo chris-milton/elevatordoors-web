@@ -60,6 +60,8 @@
     kept.set('operator', key);
   };
 
+  const freight = () => doors.sim === doors.freight, across = () => !freight();
+
   const canvas = $('scene'), overlay = $('labels');
   let renderer, scene, camera;
   // Each kind of doors, with either operator and interlock, has a scene of its
@@ -68,10 +70,11 @@
   const setScene = () => {
     const { entrance, interlock, operator } = doors.mechanism, name = `${entrance.key} ${interlock}`, was = scene;
     if (!scenes.has(name)) {
-      scenes.set(name, new Scene(entrance, interlock, operator));
+      scenes.set(name, freight() ? new FreightScene() : new Scene(entrance, interlock, operator));
       scenes.get(name).nameFloor('1', true);
     }
     scene = scenes.get(name);
+    renderer.room = scene.constructor.Room;
     return scene !== was;
   };
   try {
@@ -208,18 +211,24 @@
     ],
   };
   const Shortcuts = [
-    ['O', 'Open the doors, and keep them open'], ['C', 'Close the doors'], ['D', 'Cycle the doors: open, dwell, close'],
-    ['N', 'Nudge the doors closed, slowly, past the light curtain'], ['B', 'Put a hand, a force gauge or nothing in the doorway'],
-    ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing'], ['K', 'Hold to turn the hoistway door unlocking device'],
-    ['H', 'Hold to push the car door open from inside'], ['J', 'With GAL’s clutch, lift the zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
+    ['O', 'Open the doors, and keep them open'], ['C', 'Close the doors (held, where the freight doors are set to close only while it is)'], ['D', 'Cycle the doors: open, dwell, close'],
+    ['N', 'Nudge the doors closed, slowly, past the light curtain'], ['B', 'Put a hand (or, for the freight doors, a pallet), a force gauge or nothing in the doorway'],
+    ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing, or pull the freight door’s sections apart'], ['K', 'Hold to turn the hoistway door unlocking device'],
+    ['H', 'Hold to push the car door open from inside, or the gate up'], ['J', 'With GAL’s clutch, lift the zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
     ['P', 'Operator power on or off'], ['Q, W', 'Faster opening, closing (Shift: slower)'], ['F', 'More closing torque (Shift: less)'],
-    ['M', 'A heavier closer weight (Shift: lighter)'], ['X, G', 'Grit in the sill; a gummed-up beak, lock plate or keeper'],
-    ['Y', 'Next kind of doors: center opening, single slide, two-speed'], ['I', 'With the MOVFR, the other interlock: GAL’s, or the Westinghouse E5A (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
+    ['M', 'A heavier closer weight, or freight door (Shift: lighter)'], ['X, G', 'Grit in the sill, or bent guide rails; a gummed-up lock'],
+    ['Y', 'Next kind of doors: center opening, single slide, two-speed, freight'], ['I', 'With the MOVFR, the other interlock: GAL’s, or the Westinghouse E5A (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
     ['A', 'Part labels on or off'], ['V', 'See through the car door and the cab, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Hoistway wall shown or hidden'],
     ['S', 'Shadows on or off: off is easier on the graphics card'],
     ['1 to 5', 'Look from the car, straight on, the landing, edge-on, above'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['0', 'The whole entrance again (or double-click)'], ['F1, ?', 'Show or hide these keys'],
   ];
+
+  // Each row with which doors it is for; the freight doors have a panel's worth
+  // of their own.
+  const Freights = FreightPanel(doors, { number, measured, Inches, Feet, PoundsForce, Pounds });
+  const rowsFor = (rows, others) => [...rows.map((row) => [across, row]), ...others.map((row) => [freight, row])];
+  const groupsFor = (groups, others) => Object.entries(groups).map(([where, rows]) => [where, rowsFor(rows, others[where])]);
 
   // Whatever the page shows of the doors, each written only when it changes.
   const live = [];
@@ -239,31 +248,42 @@
 
   for (const [name, label] of Commands) {
     const b = make('button', { type: 'button', textContent: label, onclick: () => doors[name]() });
+    if (name === 'close') {
+      // The freight doors can be set to close only while it is held.
+      const held = () => freight() && c().settings.constant;
+      b.onclick = () => { if (!held()) doors.close(); };
+      b.addEventListener('pointerdown', (e) => { if (held()) { b.setPointerCapture(e.pointerId); doors.close(); } });
+      for (const type of ['pointerup', 'pointercancel']) b.addEventListener(type, () => doors.letGo());
+    }
     bind(() => doors.command === name, (on) => b.setAttribute('aria-pressed', on));
     $('commands').append(b);
   }
-  for (const [name, called, tone, on, fitted] of Lamps) {
-    const lamp = make('span', { className: `lamp ${tone}`, textContent: name }), title = typeof called === 'function' ? called : () => called;
+  for (const [mine, [name, called, tone, made, fitted = () => true]] of rowsFor(Lamps, Freights.Lamps)) {
+    const lamp = make('span', { className: `lamp ${tone}`, textContent: name }), title = () => (!mine() ? '' : typeof called === 'function' ? called() : called), on = () => mine() && made();
     bind(title, (v) => { lamp.title = v; });
     bind(on, (v) => lamp.classList.toggle('on', v));
     bind(() => `${title()}: ${on() ? 'made' : 'open'}`, (v) => lamp.setAttribute('aria-label', v));
-    if (fitted) bind(fitted, (v) => { lamp.hidden = !v; });
+    bind(() => mine() && fitted(), (v) => { lamp.hidden = !v; });
     $('lamps').append(lamp);
   }
-  for (const [where, rows] of Object.entries(Readings))
-    for (const [label, value, warn, fitted = () => true] of rows) {
+  for (const [where, rows] of groupsFor(Readings, Freights.Readings))
+    for (const [mine, [label, value, warn, suits = () => true]] of rows) {
+      const fitted = () => mine() && suits();
       const dd = text(() => (fitted() ? value() : ''), make('dd')), row = make('div', {}, text(label, make('dt')), dd);
       if (warn) bind(() => fitted() && warn(), (on) => dd.classList.toggle('warn', on));
       bind(fitted, (on) => { row.hidden = !on; });
       $(`${where}-readings`).append(row);
     }
-  for (const [where, rows] of Object.entries(Switches))
-    for (const [label, hint, read, write] of rows) {
+  for (const [where, rows] of groupsFor(Switches, Freights.Switches))
+    for (const [mine, [label, hint, read, write]] of rows) {
       const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
-      bind(read, (on) => { box.checked = on; });
-      $(`${where}-switches`).append(make('label', { className: 'switch' }, box, text(label, make('span')), key(hint)));
+      bind(() => mine() && read(), (on) => { box.checked = on; });
+      const row = make('label', { className: 'switch' }, box, text(label, make('span')), ...(hint ? [key(hint)] : []));
+      bind(mine, (on) => { row.hidden = !on; });
+      $(`${where}-switches`).append(row);
     }
-  for (const [name, label, hint, shown, fitted = () => true] of Adjustments) {
+  for (const [mine, [name, label, hint, shown, suits = () => true]] of rowsFor(Adjustments, Freights.Adjustments)) {
+    const fitted = () => mine() && suits();
     const slider = make('input', { type: 'range', step: 'any', id: `set-${name}`, oninput: () => doors.set(name, Number(slider.value)) });
     // Arrow keys move it a fortieth of its travel, whatever the browser's own
     // step would be.
@@ -275,9 +295,9 @@
       doors.set(name, doors.get(name) + (way * (hi - lo)) / 40);
     });
     // Each operator has its own.
-    bind(() => doors.limits(name), ([, lo, hi]) => { Object.assign(slider, { min: lo, max: hi, value: doors.get(name) }); });
-    bind(() => doors.get(name), (v) => { slider.value = v; });
-    const value = text(() => shown(doors.get(name)), make('output', { htmlFor: slider.id }));
+    bind(() => mine() && doors.limits(name), (limits) => { if (limits) Object.assign(slider, { min: limits[1], max: limits[2], value: doors.get(name) }); });
+    bind(() => mine() && doors.get(name), (v) => { if (v !== false) slider.value = v; });
+    const value = text(() => (mine() ? shown(doors.get(name)) : ''), make('output', { htmlFor: slider.id }));
     bind(() => value.textContent, (v) => slider.setAttribute('aria-valuetext', v));
     const row = make('div', { className: 'slider' }, text(label, make('label', { htmlFor: slider.id })), value, slider, ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
     bind(fitted, (on) => { row.hidden = !on; });
@@ -287,10 +307,24 @@
   $('entrance').onchange = (e) => hang(e.target.value);
   bind(() => kind().key, (v) => { $('entrance').value = v; });
   $('interlock').onchange = (e) => lockWith(e.target.value);
-  bind(() => m().interlock, (v) => { $('interlock').value = v; });
+  bind(() => across() && m().interlock, (v) => { if (v) $('interlock').value = v; });
   bind(belted, (on) => { $('interlock').disabled = on; });
   $('operator').onchange = (e) => operateWith(e.target.value);
-  bind(() => m().operator, (v) => { $('operator').value = v; });
+  bind(() => across() && m().operator, (v) => { if (v) $('operator').value = v; });
+  // What the freight doors have instead of a choice of operators and interlocks,
+  // and what else is called otherwise there.
+  bind(freight, (on) => {
+    $('operator').hidden = $('interlock').hidden = on;
+    $('operator-heading').textContent = on ? 'The operators' : 'The operator';
+    $('interlock-heading').textContent = on ? 'The interlock and retiring cam' : 'The clutch and interlock';
+    for (const e of document.querySelectorAll('[data-doors]')) e.hidden = (e.dataset.doors === 'freight') !== on;
+    const [, hand, gauge] = $('obstruction').options;
+    hand.textContent = on ? 'A loaded pallet, on the sills' : 'A passenger’s hand';
+    gauge.textContent = on ? 'A force gauge, under the gate' : 'A door force gauge, at half travel';
+    const titles = on ? { pry: 'Hold to pull the landing door’s sections apart', key: 'Hold to pull the unlocking chain, in the key box at the landing. With the car away or the power off, the door can then be pulled open', push: 'Hold to push the gate up by hand' }
+                      : { pry: 'Hold to pry the hoistway door at the landing', key: 'Hold to turn the hoistway door unlocking device', push: 'Hold to push the car door open from inside' };
+    for (const b of document.querySelectorAll('[data-hold]')) b.title = titles[b.dataset.hold];
+  });
   $('obstruction').onchange = (e) => doors.setObstruction(e.target.value);
   bind(() => m().obstruction, (v) => { $('obstruction').value = v; });
   bind(() => (doors.paused ? 'Paused' : doors.slow ? 'Slow motion' : ''), (v) => { $('pace').textContent = v; });
@@ -310,6 +344,7 @@
   bind(() => m().reaching, (on) => $('reach-in').setAttribute('aria-pressed', on));
   bind(() => !m().reaching && !m().canReachIn, (on) => { $('reach-in').disabled = on; });
   text(() => {
+    if (freight()) return '';
     if (m().reaching) return m().vaneInReach ? 'A hand from the landing holds the sensing vane back, as the rollers would. The arm keeps the hoistway door from closing.' : 'The car door is past the zone lock. The arm still keeps the hoistway door from closing.';
     if (m().canReachIn) return 'The hoistway door is open far enough to reach in.';
     if (m().hatch[0] < Mechanism.ArmAt - 0.004) return 'Open the hoistway door first: hold K to unlock it and L to slide it 12 in.';
@@ -317,6 +352,7 @@
   }, $('reach-note'));
 
   const status = () => {
+    if (freight()) return Freights.status();
     const s = c().state;
     if (!doors.sim.power) return ['Operator off', 'bad'];
     if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
@@ -327,7 +363,7 @@
   };
   text(() => status()[0], $('status'));
   bind(() => status()[1], (v) => { $('status').className = v; });
-  bind(() => Math.round(1000 * Math.min(1, Math.max(0, m().car[0] / (kind().travel - 0.0127)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
+  bind(() => Math.round(1000 * Math.min(1, Math.max(0, freight() ? m().openShare : m().car[0] / (kind().travel - 0.0127)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
 
   for (const b of document.querySelectorAll('[data-hold]')) {
     const what = b.dataset.hold, hold = (on) => doors.hold(what, on);
@@ -359,13 +395,18 @@
   // ---- The keys. ----
 
   // The MONXT's motor has half the MOVFR's range of speeds.
-  const nudgeSetting = (name, step) => (e) => doors.set(name, doors.get(name) + (e.shiftKey ? -1 : 1) * (belted() && name.startsWith('high') ? 0.5 : 1) * step);
+  const nudgeSetting = (name, step, its, by) => (e) => {
+    const way = e.shiftKey ? -1 : 1;
+    if (freight()) doors.set(its, doors.get(its) + way * by);
+    else doors.set(name, doors.get(name) + way * (belted() && name.startsWith('high') ? 0.5 : 1) * step);
+  };
+  const Kinds = [...Entrance.all.map(({ key }) => key), 'freight'];
   const Keys = {
     o: () => doors.open(), c: () => doors.close(), d: () => doors.cycle(), n: () => doors.nudge(), b: () => doors.stepObstruction(),
     e: () => doors.setLightCurtain(!c().settings.lightCurtain), p: () => doors.setPower(!doors.sim.power),
     x: () => doors.setFault('debris', !m().settings.debris), g: () => doors.setFault('stickyLock', !m().settings.stickyLock),
-    j: reachIn, i: (e) => (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(gal() ? 'e5a' : 'gal')), y: () => hang(Entrance.all[(Entrance.all.indexOf(kind()) + 1) % Entrance.all.length].key), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
-    q: nudgeSetting('highOpen', 5), w: nudgeSetting('highClose', 2), f: nudgeSetting('closeTorque', 0.1), m: nudgeSetting('closer', 0.25),
+    j: reachIn, i: (e) => across() && (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(gal() ? 'e5a' : 'gal')), y: () => hang(Kinds[(Kinds.indexOf(kind().key) + 1) % Kinds.length]), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
+    q: nudgeSetting('highOpen', 5, 'doorOpen', 5), w: nudgeSetting('highClose', 2, 'doorClose', 5), f: nudgeSetting('closeTorque', 0.1, 'torque', 5), m: nudgeSetting('closer', 0.25, 'weight', 0.1),
     arrowup: (e) => doors.moveCar(e.shiftKey ? 6 : 1), arrowdown: (e) => doors.moveCar(e.shiftKey ? -6 : -1), home: () => doors.levelCar(),
     a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), s: () => toggleShow('shadows'),
     1: () => side('car'), 2: () => side('front'), 3: () => side('landing'), 4: () => side('edge'), 5: () => side('above'),
@@ -389,8 +430,15 @@
     }
     e.preventDefault();
   });
-  document.addEventListener('keyup', (e) => { const what = Held[e.key.toLowerCase()]; if (what) doors.hold(what, false); });
-  addEventListener('blur', () => doors.release());
+  document.addEventListener('keyup', (e) => {
+    const what = Held[e.key.toLowerCase()];
+    if (what) doors.hold(what, false);
+    if (e.key.toLowerCase() === 'c') doors.letGo();
+  });
+  addEventListener('blur', () => {
+    doors.release();
+    doors.letGo();
+  });
 
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
@@ -526,7 +574,7 @@
       return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
     };
     const landing = camera.eye[2] < -0.3;
-    const labels = show.labels ? scene.labels(doors, { close: camera.distance < 1.6, landing, above: camera.now.rise > 0.7, aside: camera.eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > Scene.CarDoorFace }) : [];
+    const labels = show.labels ? scene.labels(doors, { close: camera.distance < scene.constructor.Near, landing, above: camera.now.rise > 0.7, aside: camera.eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > scene.constructor.CarDoorFace, phantom: show.phantom }) : [];
     drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
     $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole entrance'
                                           : 'Drag to turn it · scroll to zoom in on a part · D cycles the doors · F1 for the keys';
@@ -540,16 +588,17 @@
   // As the Windows app's command line:
   // ?doors=two&interlock=e5a&cycle=1&look=interlock starts there, or with
   // operator=monxt, for a link or a screenshot.
-  const hung = Entrance.all.find(({ key }) => key === (asked.get('doors') || kept.get('doors')));
-  if (hung) doors.setEntrance(hung.key);
+  const hung = Kinds.find((key) => key === (asked.get('doors') || kept.get('doors')));
+  if (hung && hung !== 'freight') doors.setEntrance(hung);
   const fitted = asked.get('interlock') || kept.get('interlock'), driven = asked.get('operator') || (asked.has('interlock') ? 'movfr' : kept.get('operator'));
   if (Mechanism.Interlocks.includes(fitted)) doors.setInterlock(fitted);
   if (Mechanism.Operators.includes(driven)) doors.setOperator(driven);
+  if (hung === 'freight') doors.setEntrance(hung);
   if (camera) setScene();
   for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (Doors.Obstructions.includes(asked.get('obstruction'))) doors.setObstruction(asked.get('obstruction'));
   if (asked.has('car')) { doors.mechanism.setCarTarget(Number(asked.get('car')) / Inches || 0); doors.advance(8); }
-  if (asked.has('open')) { doors.open(); doors.advance(4); }
+  if (asked.has('open')) { doors.open(); doors.advance(freight() ? 9 : 4); }
   if (asked.has('cycle')) { doors.cycle(); doors.advance(Math.min(30, Number(asked.get('cycle')) || 0)); doors.setPaused(true); }
   if (camera) {
     if (Camera.Sides[asked.get('from')]) camera.side(asked.get('from'));

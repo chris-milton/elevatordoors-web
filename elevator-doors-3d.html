@@ -194,6 +194,7 @@ dialog h2 { margin: 0; font-size: 20px; color: inherit; }
     <option value="center">Center opening</option>
     <option value="single">Single slide</option>
     <option value="two">Two-speed</option>
+    <option value="freight">Freight, vertical bi-parting</option>
   </select>
 
   <h2 id="operator-heading">The operator</h2>
@@ -216,7 +217,8 @@ dialog h2 { margin: 0; font-size: 20px; color: inherit; }
 
   <h2>The last cycle</h2>
   <dl id="cycle-readings"></dl>
-  <p class="note">The code’s limits: 7.4 ft·lbf average closing (2.6 nudging), 17 ft·lbf at any point (5.9 nudging), and 30 lbf to hold the doors from closing.</p>
+  <p class="note" data-doors="freight">The code’s limits where the doors close by themselves: 2 ft/s on the average for the gate, 1 ft/s for each section of the landing door, a buzzer for 5 s first, and neither starts till the other is two thirds of its way.</p>
+  <p class="note" data-doors="across">The code’s limits: 7.4 ft·lbf average closing (2.6 nudging), 17 ft·lbf at any point (5.9 nudging), and 30 lbf to hold the doors from closing.</p>
 
   <h2 id="doorway-heading">The doorway</h2>
   <select id="obstruction" aria-labelledby="doorway-heading">
@@ -250,7 +252,8 @@ dialog h2 { margin: 0; font-size: 20px; color: inherit; }
 
   <h2>Faults</h2>
   <div id="faults-switches"></div>
-  <p class="note">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
+  <p class="note" data-doors="freight">An 8 ft by 8 ft freight entrance, its car 10 ft deep. The workings, clearances and order of things follow the installation guides and a 1942 patent for such doors, and the elevator code. The weights, the motors and the looks are this simulation’s own.</p>
+  <p class="note" data-doors="across">A 42 in. entrance, 7 ft high. The LWZ-2 clutch’s and the MOVFR’s workings, settings and arm lengths follow GAL’s manuals, and their proportions are scaled from the figures there. So do the MONXT’s, its NXT clutch’s and its interlocks’, but the slow speeds and ramps are quicker than the ones it is shipped with, which GAL leaves to be raised on the job. The E5A’s spacing is from a manual for a newer operator made to fit it, its shape is scaled from photographs, and its action is worked out from those and Westinghouse’s patent. Springs, weights, the cab and everything else are this simulation’s own, chosen to behave like the real thing. It is no guide to adjusting a real door.</p>
 </aside>
 
 <dialog id="help" aria-labelledby="help-title">
@@ -2224,6 +2227,695 @@ class Simulation {
 <script>
 'use strict';
 
+// A freight elevator's entrance: a vertical bi-parting door at the landing and
+// a mesh gate on the car, each run by power.
+//
+// The landing door is two sections as heavy as each other. The upper goes up
+// and the lower goes down, hung from one another by a roller chain on either
+// side, up from the upper one's corner, over the sheave of the operator on the
+// rail, and down to the bar across the lower one. So they balance, and the
+// sheaves, turned by their motors, open and shut them. The lower one's top edge
+// is the trucking sill, which comes down level with the floor and bridges the
+// gap to the car.
+//
+// The gate slides up, hung over its own operator's sheave from a counterweight.
+// The interlock is on the landing door's rail: a long arm with a ratchet, which
+// stands under a hook on the lower section. The retiring cam on the car pushes
+// its roller in, and so unlocks the door where the car is. The cam falls out by
+// its own weight, and its motor lifts it away for the car to run.
+//
+// In meters, kilograms, newtons and seconds. Everything that moves is measured
+// from where it stands with the doors shut and locked.
+const Freight = (() => {
+  const In = 0.0254, G = 9.81;
+  const { min, max, abs, sign } = Math;
+  const clamp = (v, lo, hi) => min(max(v, lo), hi);
+
+  // The opening, 8 ft by 8 ft, and the sections, which go 2 in. past it above
+  // and below.
+  const Opening = 96 * In, Height = 96 * In, Lap = 2 * In, Travel = Height / 2;
+  // The gate, 6 ft high, which goes up till the whole opening is clear.
+  const GateHeight = 72 * In, GateTravel = Height + 1.5 * In;
+
+  // Rubbing, the same at any speed but none at rest.
+  const rub = (force, v) => force * clamp(v / 0.004, -1, 1);
+  // What a motor pulls at its chain: as hard as it falls short of the speed it
+  // is fed for, up to a limit.
+  const pull = ({ on, speed, limit }, slope, v) => (on ? clamp(slope * (speed - v), -limit, limit) : 0);
+  // What a chain pulls with. It never pushes.
+  const taut = (weight, k, c, stretch, rate) => max(0, weight + k * stretch + (stretch > -weight / k ? c * rate : 0));
+  // A pull or a push by hand, which gives out as what it moves gets going.
+  const byHand = (on, force, v, most) => (on ? force * clamp(1 - v / most, 0, 1) : 0);
+  // Something struck: nothing until it is touched, and then no pull back.
+  const struck = (k, c, depth, rate) => (depth > 0 ? max(0, k * depth + c * rate) : 0);
+
+  // One landing's door with its interlock.
+  class BiParting {
+    static Section = 150;     // what each section weighs
+    static Turning = 140;     // the motors and sheaves, as weight on the chain
+    static Rated = 2200;      // both motors' pull on the chain
+    static Chain = [2.4e6, 9e3];
+    static Slope = 9000;
+    static Friction = 45;     // of each section's shoes on the rails
+    // The rubber along the upper one's edge, and how deep it is pressed with the
+    // door just shut.
+    static Astragal = [9e4, 2600, 0.003];
+    // The spring latches at the corners, which hold the sections together and
+    // keep them from bouncing.
+    static Latch = { force: 150, reach: 0.25 * In };
+
+    // The interlock, in travel of its arm's roller: 7/8 in. in all. Its contact
+    // parts at 3/8 in., and the ratchet is clear of the hook, whose teeth are
+    // nearer the arm's pivot, a little later.
+    static Throw = 0.875 * In;
+    static ContactAt = 0.375 * In;
+    static Depth = 0.66 * In;
+    // How far below the hook the ratchet's teeth are, with the door shut.
+    static Teeth = [0, 1, 2, 3].map((k) => (0.3125 + 0.6875 * k) * In);
+    static Arm = { mass: 1.6, spring: [26, 420], damping: 34 };
+    // The door counts as closed with its sections 3/4 in. apart or less.
+    static ClosedAt = 0.375 * In;
+
+    constructor() {
+      this.settings = { weight: 1, balance: 0, friction: 1, sticky: false, bent: false };
+      this.reset();
+    }
+    reset() {
+      // How far the upper one is up, the lower one down, and the chain round the
+      // sheaves, and how fast.
+      this.up = this.down = this.chain = 0;
+      this.upV = this.downV = this.chainV = 0;
+      // The interlock's arm, at its roller, and the tooth that has the hook.
+      this.arm = this.armV = 0;
+      this.caught = -1;
+      this.motor = this.strain = this.striking = 0;
+    }
+
+    get section() { return BiParting.Section * this.settings.weight; }
+    // The encoder's share of the way open.
+    get share() { return this.chain / Travel; }
+    get apart() { return this.up + this.down; }
+    // The two contacts: the sections together, and the arm home.
+    get closed() { return this.down <= BiParting.ClosedAt && this.up <= BiParting.ClosedAt + 0.003; }
+    get locked() { return this.arm < BiParting.ContactAt; }
+    // Whether the ratchet stands under the hook.
+    get engaged() { return BiParting.Depth - this.arm > 0.0006; }
+
+    // How far the hook, going by, holds the ratchet's teeth back.
+    get ridden() {
+      const { Teeth, Depth } = BiParting, y = this.down, pitch = Teeth[1] - Teeth[0];
+      const k = Teeth.findLastIndex((t) => y > t);
+      if (k < 0 || this.caught === k) return 0;
+      return Depth * max(0, 1 - (y - Teeth[k]) / pitch);
+    }
+
+    // On by a moment: what the drive feeds the motors, where the retiring cam
+    // has the roller (nothing if it is out of reach), and hands on it: pulling
+    // the sections apart, and on the unlocking chain. Under is how far up
+    // something standing in the doorway holds the upper section, and over how
+    // far down it holds the lower one.
+    step(dt, drive, cam, { pry = false, key = false, under = -1, over = Infinity } = {}) {
+      const B = BiParting, { settings: s } = this, [k, c] = B.Chain;
+      const M = this.section, lower = M + s.balance, W = M * G;
+      const friction = B.Friction * s.friction;
+
+      const inner = taut(W, k, c, this.chain - this.up, this.chainV - this.upV);
+      const outer = taut(W, k, c, this.down - this.chain, this.downV - this.chainV);
+      const motor = pull(drive, B.Slope, this.chainV);
+
+      // Where they meet, and the latches there.
+      const [ak, ac, deep] = B.Astragal, { force, reach } = B.Latch;
+      const gap = this.up + this.down, pressed = struck(ak, ac, deep - gap, -(this.upV + this.downV));
+      const held = gap > 0 && gap < reach && !drive.opening ? force : 0;
+      // The lower one on the sill stops; the upper one's bumpers.
+      const stop = struck(1.1e6, 2.2e4, this.down - Travel, this.downV);
+      const bumper = struck(3e5, 9e3, this.up - Travel - 0.02, this.upV);
+      // Rails bent in, where both sections come halfway.
+      const bind = (x) => (s.bent && abs(x - 0.55 * Travel) < 0.05 ? 2600 : 0);
+      // The hook on the ratchet.
+      const { Teeth } = B;
+      if (this.caught >= 0 && (this.down < Teeth[this.caught] - 0.0004 || !this.engaged)) this.caught = -1;
+      const catching = this.caught >= 0 ? struck(3e6, 2.5e4, this.down - Teeth[this.caught], this.downV) : 0;
+      const hand = byHand(pry, 560, (this.upV + this.downV) / 2, 0.45);
+      const lifted = struck(6e4, 900, under - this.up, -this.upV), loaded = min(4000, struck(6e4, 900, over < Infinity ? over - this.down : -1, -this.downV));
+
+      const upA = (inner - M * G + pressed - held + hand - bumper + lifted - rub(friction + bind(this.up), this.upV)) / M;
+      const downA = (lower * G - outer + pressed - held + hand - stop - catching + loaded - rub(friction + bind(this.down), this.downV)) / lower;
+      const chainA = (motor + outer - inner - rub(50, this.chainV) - 40 * this.chainV) / B.Turning;
+      const before = this.down;
+      this.upV += upA * dt;
+      this.downV += downA * dt;
+      this.chainV += chainA * dt;
+      this.up += this.upV * dt;
+      this.down += this.downV * dt;
+      this.chain += this.chainV * dt;
+      if (this.engaged && this.caught < 0) this.caught = Teeth.findIndex((t) => before <= t && this.down > t);
+
+      // The arm: home by its spring, in by the cam or the unlocking chain, and
+      // back while a tooth rides over the hook.
+      const arm = B.Arm, home = arm.spring[0] + arm.spring[1] * this.arm;
+      const out = struck(2.5e4, 60, max(cam, key ? B.Throw : 0) - this.arm, -this.armV) + struck(2.5e4, 60, this.ridden - this.arm, -this.armV);
+      const stuck = s.sticky ? 55 : 1.5;
+      const ends = struck(8e4, 90, -this.arm, -this.armV) - struck(8e4, 90, this.arm - B.Throw - 0.001, this.armV);
+      const push = out - home + ends - arm.damping * this.armV;
+      // Gummed up, it stays where it is until something pushes harder than that.
+      if (abs(this.armV) < 0.002 && abs(push) < stuck) this.armV = 0;
+      else {
+        this.armV += ((push - stuck * clamp(this.armV / 0.002, -1, 1)) / arm.mass) * dt;
+        this.arm += this.armV * dt;
+      }
+
+      this.motor = motor;
+      this.strain = inner;
+      this.striking = lifted + loaded;
+    }
+
+    get still() { return max(abs(this.upV), abs(this.downV), abs(this.chainV), abs(this.armV)) < 0.0012; }
+  }
+
+  // The car's gate, its counterweight and its operator.
+  class CarGate {
+    static Weight = 76;
+    static Turning = 48;
+    static Rated = 640;
+    static Chain = [6e5, 1800];
+    static Slope = 2600;
+    static Friction = 22;
+    // The chains' own weight a meter, over the two sides; they balance halfway up.
+    static ChainWeight = 3.6;
+    // Its contact parts 2 in. up.
+    static ClosedAt = 2 * In;
+
+    constructor() {
+      this.settings = { weight: 1, friction: 1 };
+      this.reset();
+    }
+    reset() {
+      this.up = this.weight = this.chain = 0;  // the gate's rise, the counterweight's fall, the chain
+      this.upV = this.weightV = this.chainV = 0;
+      this.motor = this.striking = 0;
+    }
+    get share() { return this.chain / GateTravel; }
+    get closed() { return this.up <= CarGate.ClosedAt; }
+    get mass() { return CarGate.Weight * this.settings.weight; }
+
+    // Under is how high something stands under it.
+    step(dt, drive, { push = false, under = -1 } = {}) {
+      const C = CarGate, [k, c] = C.Chain, M = this.mass, W = M * G;
+      const inner = taut(W, k, c, this.chain - this.up, this.chainV - this.upV);
+      const outer = taut(W, k, c, this.weight - this.chain, this.weightV - this.chainV);
+      const motor = pull(drive, C.Slope, this.chainV);
+      const floor = struck(1.2e5, 2400, -this.up, -this.upV), top = struck(1.2e5, 2400, this.up - GateTravel - 0.01, this.upV);
+      const striking = struck(3e4, 420, under - this.up, -this.upV);
+      const chains = C.ChainWeight * G * (GateTravel / 2 - this.up);
+      const rubbing = C.Friction * this.settings.friction;
+      const upA = (inner - W - chains + floor - top + striking + byHand(push, 340, this.upV, 0.6) - rub(rubbing, this.upV)) / M;
+      const weightA = (W - outer - rub(rubbing / 2, this.weightV)) / M;
+      const chainA = (motor + outer - inner - rub(14, this.chainV) - 20 * this.chainV) / C.Turning;
+      this.upV += upA * dt;
+      this.weightV += weightA * dt;
+      this.chainV += chainA * dt;
+      this.up += this.upV * dt;
+      this.weight += this.weightV * dt;
+      this.chain += this.chainV * dt;
+      this.motor = motor;
+      this.striking = striking;
+    }
+
+    get still() { return max(abs(this.upV), abs(this.weightV), abs(this.chainV)) < 0.0012; }
+  }
+
+  // The retiring cam, on two links like a parallel ruler's: as it is lifted it
+  // swings up and back from the landing.
+  class RetiringCam {
+    static Link = 0.075;
+    static Dropped = (15 * Math.PI) / 180;
+    static Lifted = (70 * Math.PI) / 180;
+    static Lift = RetiringCam.Link * (Math.sin(RetiringCam.Lifted) - Math.sin(RetiringCam.Dropped));
+    static Out = RetiringCam.Link * (Math.cos(RetiringCam.Dropped) - Math.cos(RetiringCam.Lifted));
+    static Weight = 9;
+    static Turning = 17;  // the motor and its big pulley, as weight on the rod
+    static Pull = 260;
+    // Its face: how far above and below the roller it still pushes it all the
+    // way, and how far its bent ends go on beyond, falling back.
+    static Flat = 8.9 * In;
+    static End = 0.1;
+    static Slant = 0.045;
+
+    constructor() { this.reset(); }
+    // Lifted away, for the car to run.
+    reset() {
+      this.rise = RetiringCam.Lift;
+      this.riseV = 0;
+    }
+    get angle() { return Math.asin(Math.sin(RetiringCam.Dropped) + this.rise / RetiringCam.Link); }
+    // How far back from the landing it is drawn.
+    get back() { return RetiringCam.Link * (Math.cos(RetiringCam.Dropped) - Math.cos(this.angle)); }
+    get lifted() { return this.rise > 0.94 * RetiringCam.Lift; }
+    // How far it has an interlock's roller in, its middle so far above the
+    // roller: as far as its throw, less what the cam is drawn back and what its
+    // bent ends fall back.
+    push(above) {
+      const C = RetiringCam, off = abs(above) - C.Flat;
+      if (off > C.End) return -1;
+      return BiParting.Throw - this.back - max(0, off) * (C.Slant / C.End);
+    }
+
+    step(dt, on, load = 0) {
+      const C = RetiringCam, motor = on ? clamp(1400 * (0.13 - this.riseV), 0, C.Pull) : 0;
+      const ends = struck(6e4, 700, -this.rise, -this.riseV) - struck(6e4, 700, this.rise - C.Lift, this.riseV);
+      // The roller it leans on holds some of it up.
+      const a = (motor - C.Weight * G + load * Math.tan(this.angle) + ends - 120 * this.riseV) / (C.Weight + C.Turning);
+      this.riseV += a * dt;
+      this.rise += this.riseV * dt;
+    }
+    get still() { return abs(this.riseV) < 0.0012; }
+  }
+
+  return { Opening, Half: Opening / 2, Height, Lap, Travel, GateHeight, GateTravel, BiParting, CarGate, RetiringCam, struck };
+})();
+
+// The landing's door and the car's gate together, with the car at the landing
+// or near it, and what may stand in the doorway.
+class FreightMechanism {
+  // How high what stands in the doorway is: a loaded pallet on the sills, or a
+  // force gauge under the gate at half its travel.
+  static Heights = { hand: 1.19, gauge: Freight.GateTravel / 2 };
+  static Entrance = { key: 'freight', name: 'Freight, bi-parting', travel: Freight.Travel };
+  static Adjust = {
+    weight: [0.6, 1.6], balance: [-40, 40], gateWeight: [0.6, 1.6], friction: [0.3, 4],
+  };
+  static defaults() { return { weight: 1, balance: 0, gateWeight: 1, friction: 1, debris: false, stickyLock: false }; }
+
+  constructor() {
+    this.entrance = FreightMechanism.Entrance;
+    this.interlock = this.coupled = 'ratchet';
+    this.operator = 'sheaves';
+    this.belt = null;
+    this.landing = new Freight.BiParting();
+    this.gate = new Freight.CarGate();
+    this.cam = new Freight.RetiringCam();
+    this.configure(FreightMechanism.defaults());
+    this.obstruction = 'none';
+    this.reset();
+  }
+
+  configure(settings) {
+    const s = (this.settings = { ...settings });
+    Object.assign(this.landing.settings, { weight: s.weight, balance: s.balance, friction: s.friction, bent: s.debris, sticky: s.stickyLock });
+    Object.assign(this.gate.settings, { weight: s.gateWeight, friction: s.friction });
+  }
+
+  reset() {
+    this.time = 0;
+    this.landing.reset();
+    this.gate.reset();
+    this.cam.reset();
+    this.z = this.zTarget = 0;
+    this.pry = this.key = this.push = this.reaching = false;
+    this.setObstruction('none');
+  }
+
+  setObstruction(key) {
+    this.obstruction = key;
+    this.obstructionIn = false;
+  }
+  // The car goes no farther than where its cam has long let go of the roller.
+  setCarTarget(z) { this.zTarget = Math.min(0.4572, Math.max(-0.4572, z)); }
+
+  get canReachIn() { return false; }
+  get openShare() { return (this.landing.up + this.landing.down + this.gate.up) / (2 * Freight.Travel + Freight.GateTravel); }
+  // Where the cam, dropped, unlocks the landing's door.
+  get inZone() { return Math.abs(this.z) <= Freight.RetiringCam.Flat + 0.012; }
+  get obstructionForce() { return this.gate.striking + this.landing.striking; }
+  // The contacts.
+  get doorClosed() { return this.landing.closed; }
+  get doorLock() { return this.landing.locked; }
+  get gateSwitch() { return this.gate.closed; }
+  get doorsProved() { return this.doorClosed && this.doorLock && this.gateSwitch; }
+
+  // The pallet goes in once there is room under the gate and the door and the
+  // sills are down; the gauge as soon as the gate is over it.
+  place() {
+    const { obstruction, landing, gate } = this;
+    if (obstruction === 'none') return (this.obstructionIn = false);
+    if (this.obstructionIn) return true;
+    const h = FreightMechanism.Heights[obstruction];
+    const room = gate.up > h - this.z + 0.04;
+    this.obstructionIn = room && (obstruction === 'gauge' || (landing.down > Freight.Travel - 0.01 && landing.up > Freight.Travel - 0.05));
+    return this.obstructionIn;
+  }
+
+  step(dt, drive) {
+    const { landing, gate, cam } = this, h = FreightMechanism.Heights[this.obstruction];
+    const there = this.place(), pallet = there && this.obstruction === 'hand';
+    // The car creeps to where it was sent.
+    const off = this.zTarget - this.z, most = 0.1 * dt;
+    this.z += Math.abs(off) < most ? off : Math.sign(off) * most;
+
+    const reach = cam.push(this.z);
+    cam.step(dt, drive.cam, reach > landing.arm ? Freight.BiParting.Arm.spring[0] + Freight.BiParting.Arm.spring[1] * landing.arm : 0);
+    landing.step(dt, drive.door, reach, {
+      pry: this.pry, key: this.key,
+      under: pallet ? h - Freight.Height / 2 : -1, over: pallet ? Freight.Travel : Infinity,
+    });
+    gate.step(dt, drive.gate, { push: this.push, under: there ? h - this.z : -1 });
+    this.time += dt;
+  }
+
+  get atRest() { return this.landing.still && this.gate.still && this.cam.still && this.z === this.zTarget; }
+}
+</script>
+<script>
+'use strict';
+
+// The freight doors' controller, on the car, and the landing's own: what runs
+// the landing door, the gate and the retiring cam, and in what order.
+//
+// Opening, the cam is let fall, which unlocks the landing door; that opens, and
+// once it is two thirds open the gate follows. Closing, a buzzer sounds first
+// for five seconds and goes on till the landing door is shut; the gate closes,
+// and once it is two thirds shut the landing door follows. Then the cam is
+// lifted, and the interlock goes home. The elevator code asks for all of that
+// where doors close by themselves. Kept closing by a hand on the button they
+// need neither the wait nor the turns, but let go of it and they open again.
+//
+// Each motor's drive goes by how far its encoder says it has come: full speed,
+// slower into the last of the way, and a light pull to hold it at either end.
+const FreightControl = (() => {
+  const { BiParting, CarGate } = Freight;
+  const { min, max, abs, sign } = Math;
+  // Full speed, along the chain: 60 Hz.
+  const Full = { door: 0.36, gate: 0.72 };
+  // The last of the way: this much of it slowing, and this much at the low speed.
+  const Slowing = 0.1, Low = 0.1, Limit = 0.006;
+  // How much speed is put on and taken off in a second, as shares of full.
+  const Gaining = 1.3, Losing = 2.6;
+  // Held at either end with this share of the motors' rating.
+  const Hold = 0.25;
+  // Open and a close called for, it waits this long once the doorway is clear;
+  // and blocked for this long in all, it nudges.
+  const Dwell = 1, NudgeAfter = 20;
+  // No farther on than this in this long, with its motor driven, is a stall.
+  const Progress = 0.004, StallTime = 1.1;
+  // The lock has this long to open.
+  const UnlockTime = 2.5;
+  // As far open as this, the landing door has been pulled open, not just at.
+  const Ajar = 0.05;
+
+  return class FreightControl {
+    static Full = Full;
+    static Settings = {
+      doorOpen: 99, doorClose: 99, gateOpen: 99, gateClose: 85, low: 50, nudging: 50, torque: 60,
+      warning: 5, follow: 67, lightCurtain: true, together: false, constant: false,
+    };
+    static Adjust = {
+      doorOpen: [30, 100], doorClose: [30, 100], gateOpen: [30, 100], gateClose: [30, 100], low: [15, 80], nudging: [15, 60],
+      torque: [25, 100], warning: [0, 10], follow: [30, 95],
+    };
+    static defaults() { return { ...FreightControl.Settings }; }
+
+    constructor() {
+      this.settings = FreightControl.defaults();
+      this.reset();
+    }
+    configure(settings) { this.settings = { ...settings }; }
+
+    // Shut and locked, a close called for, the cam lifted.
+    reset() {
+      this.request = 'close';
+      this.state = 'closed';  // closed, opening, open, closing, stalled, stranded or off
+      this.door = this.fresh();
+      this.gate = this.fresh();
+      this.cam = true;
+      this.buzzer = false;
+      this.warned = this.dwell = this.blocked = this.unlocking = 0;
+      this.nudging = this.reopen = this.reopening = false;
+      this.reversals = this.stalls = 0;
+      this.stuck = '';  // what stalled: the lock, the landing door or the gate
+    }
+    fresh() { return { speed: 0, target: 0, zone: 'shut', mark: 0, stall: 0 }; }
+
+    enter(state) {
+      this.state = state;
+      this.dwell = this.unlocking = 0;
+      if (state !== 'opening') this.reopening = false;
+      if (state !== 'closing') this.warned = 0;
+      if (state !== 'stalled' && state !== 'opening') this.stuck = '';
+      this.nudging = state === 'closing' && (this.nudging || this.request === 'nudge');
+      if (state === 'closed') this.blocked = 0;
+      for (const d of [this.door, this.gate]) Object.assign(d, { stall: 0, mark: d.at });
+    }
+
+    // What the board can tell: how far along the encoders say each is, what the
+    // contacts say, whether the light curtain is broken, and whether the car is
+    // at the landing: only there has the landing door's motor its power.
+    update(dt, { door, gate, closed, locked, gateClosed, blocked, here = true }, power) {
+      const s = this.settings;
+      this.door.at = door;
+      this.gate.at = gate;
+      this.reopen = blocked && s.lightCurtain;
+      if (!power) {
+        this.state = 'off';
+        this.cam = this.buzzer = this.nudging = this.reopening = false;
+        for (const d of [this.door, this.gate]) Object.assign(d, { speed: 0, target: 0, zone: 'off' });
+        const off = { on: false, speed: 0, limit: 0, opening: false };
+        return { door: off, gate: off, cam: false };
+      }
+      const open = door >= 1 - Limit - 0.004 && gate >= 1 - Limit - 0.004;
+      const shut = closed && gateClosed && door <= 0.012 && gate <= 0.012;
+      if (this.state === 'off') this.enter(this.request === 'open' ? 'opening' : shut ? 'closed' : 'closing');
+      if (this.request !== 'close') this.blocked = 0;
+      else if (this.blocked > 0 || (this.reopen && this.state !== 'closed')) this.blocked += dt;
+
+      // Which way each is called to go: 1 to open, -1 to close.
+      let doorWay = 0, gateWay = 0;
+      this.buzzer = false;
+      switch (this.state) {
+        case 'closed':
+          doorWay = gateWay = -1;
+          this.cam = closed && gateClosed;
+          if (this.request === 'open') this.enter('opening');
+          // Pulled open from the landing.
+          else if (door > Ajar) this.enter(here ? 'closing' : 'stranded');
+          break;
+        case 'opening': {
+          this.cam = false;
+          const loose = !locked || door > 0.03;
+          this.unlocking = loose ? 0 : this.unlocking + dt;
+          doorWay = loose ? 1 : 0;
+          gateWay = s.together ? doorWay : door * 100 >= s.follow || gate > 0.03 ? 1 : 0;
+          if (this.request !== 'open' && !this.reopening) this.enter('closing');
+          else if (open) this.enter('open');
+          else if (this.unlocking > UnlockTime) this.fail('lock');
+          else if (!here && door > Ajar) this.enter('stranded');
+          break;
+        }
+        case 'open':
+          doorWay = gateWay = 1;
+          this.cam = false;
+          if (this.request === 'open') this.dwell = 0;
+          else if (this.request === 'nudge') this.enter('closing');
+          else if (this.blocked > NudgeAfter) {
+            this.nudging = true;
+            this.enter('closing');
+          } else if (this.reopen) this.dwell = 0;
+          else if ((this.dwell += dt) >= (s.constant ? 0 : Dwell)) this.enter('closing');
+          break;
+        case 'closing': {
+          this.cam = false;
+          if (this.request === 'nudge') this.nudging = true;
+          // Told to by hand, they need no warning.
+          const wait = s.constant ? 0 : s.warning;
+          this.buzzer = !s.constant || this.nudging;
+          this.warned += dt;
+          const warned = this.warned >= wait;
+          gateWay = warned ? -1 : 0;
+          doorWay = warned && (s.together || gate <= 1 / 3) ? -1 : 0;
+          if (shut) this.enter('closed');
+          else if (this.request === 'open') this.enter('opening');
+          else if (!here && door > Ajar && gate <= 0.012) this.enter('stranded');
+          else if (this.reopen && !this.nudging && gate > 0.02) {
+            if (warned) ++this.reversals;
+            this.enter('opening');
+            this.reopening = true;
+          }
+          break;
+        }
+        case 'stalled':
+          this.cam = false;
+          if (this.request !== 'open') this.enter('closing');
+          break;
+        // The landing door open and the car gone: nothing there closes it.
+        case 'stranded':
+          this.cam = false;
+          if (here) this.enter(this.request === 'open' ? 'opening' : 'closing');
+          else if (shut) this.enter('closed');
+          break;
+      }
+      if (!here) doorWay = 0;
+
+      const doorDrive = this.drive(dt, this.door, doorWay, Full.door, doorWay > 0 ? s.doorOpen : s.doorClose, BiParting.Rated);
+      const gateDrive = this.drive(dt, this.gate, gateWay, Full.gate, gateWay > 0 ? s.gateOpen : this.nudging ? min(s.nudging, s.gateClose) : s.gateClose, CarGate.Rated);
+      // A motor that gets nowhere.
+      if (this.state === 'opening') {
+        if (this.stalled(dt, this.door)) this.fail('landing door');
+        else if (this.stalled(dt, this.gate)) this.fail('gate');
+      } else if (this.state === 'closing') {
+        const door = this.stalled(dt, this.door), gate = this.stalled(dt, this.gate);
+        if (door || gate) {
+          ++this.reversals;
+          ++this.stalls;
+          this.enter('opening');
+          this.reopening = true;
+          this.stuck = door ? 'landing door' : 'gate';
+        }
+      }
+      if (!here) {
+        Object.assign(this.door, { speed: 0, target: 0, zone: 'no power here' });
+        doorDrive.on = false;
+      }
+      return { door: doorDrive, gate: gateDrive, cam: this.cam };
+    }
+
+    fail(what) {
+      ++this.stalls;
+      this.enter('stalled');
+      this.stuck = what;
+    }
+
+    // One motor's drive: the speed for where it is, ramped to.
+    drive(dt, d, way, full, high, rated) {
+      const s = this.settings, left = way > 0 ? 1 - d.at : d.at;
+      const low = min(s.low, high);
+      const ended = way !== 0 && left <= Limit;
+      const share = way === 0 || ended ? 0 : left <= Low ? low : left <= Low + Slowing ? low + (high - low) * ((left - Low) / Slowing) : high;
+      d.zone = way === 0 ? 'waiting' : ended ? (way > 0 ? 'open limit' : 'close limit') : left <= Low ? 'low speed' : left <= Low + Slowing ? 'slowing' : 'high speed';
+      d.target = (way * share) / 100;
+      const gaining = abs(d.target) > abs(d.speed) && d.target * d.speed >= 0;
+      const most = (gaining ? Gaining : Losing) * dt, change = d.target - d.speed;
+      d.speed += abs(change) < most ? change : sign(change) * most;
+      d.way = way;
+      // At its limit a light pull holds it there; waiting, it is held still.
+      const hold = ended && abs(d.speed) < 0.02;
+      const closing = way < 0 || d.speed < 0;
+      return { on: true, opening: way > 0, speed: (hold ? way * 0.3 : d.speed) * full, limit: rated * (hold ? Hold : closing ? s.torque / 100 : 1.5) };
+    }
+
+    stalled(dt, d) {
+      const on = (d.at - d.mark) * d.way;
+      if (!d.way || on >= Progress || d.zone.endsWith('limit')) {
+        d.mark = d.at;
+        d.stall = 0;
+        return false;
+      }
+      return (d.stall += dt) > StallTime;
+    }
+
+    get closeLimit() { return this.door.at <= 0.012 && this.gate.at <= 0.012; }
+    get openLimit() { return this.door.at >= 0.99 && this.gate.at >= 0.99; }
+  };
+})();
+
+// The freight entrance and its controller run together, and what a mechanic
+// would time of each cycle: how long it takes to open, and to close and lock,
+// how fast each section and the gate closed on the average, which the elevator
+// code sets limits to, and how far along the one was when the other started.
+class FreightSimulation {
+  static Step = 2.5e-4;
+  static NeedleLag = 0.15;
+  // The code's most, on the average, for each section and for the gate.
+  static Most = { door: 0.3048, gate: 0.6096 };
+
+  constructor() {
+    this.mechanism = new FreightMechanism();
+    this.control = new FreightControl();
+    this.reset();
+  }
+
+  reset() {
+    this.mechanism.reset();
+    this.control.reset();
+    this.power = true;
+    this.measures = { openTime: -1, closeTime: -1, doorSpeed: -1, gateSpeed: -1, doorWaited: -1, gateWaited: -1, gaugeForce: 0 };
+    this.needle = this.needlePeak = 0;
+    this.began = { open: -1, close: -1, door: -1, gate: -1 };
+  }
+  get time() { return this.mechanism.time; }
+
+  advance(seconds) {
+    while (seconds > 1e-9) {
+      const dt = Math.min(seconds, FreightSimulation.Step);
+      this.step(dt);
+      seconds -= dt;
+    }
+  }
+
+  step(dt) {
+    const { mechanism: m, control: c } = this, was = c.state;
+    const drive = c.update(dt, {
+      door: m.landing.share, gate: m.gate.share, closed: m.doorClosed, locked: m.doorLock, gateClosed: m.gateSwitch, blocked: m.obstructionIn, here: m.inZone,
+    }, this.power);
+    m.step(dt, drive);
+    this.watch(was, dt);
+  }
+
+  watch(was, dt) {
+    const { mechanism: m, control: c, measures: v, began } = this, now = c.state, t = m.time;
+    if (now !== was) {
+      if (now === 'opening') {
+        began.open = was === 'closed' ? t : -1;
+        began.close = began.door = began.gate = -1;
+        v.gateWaited = -1;
+      }
+      if (now === 'open' && began.open >= 0) v.openTime = t - began.open;
+      if (now === 'closing') {
+        began.open = began.door = began.gate = -1;
+        began.close = was === 'open' ? 0 : -1;
+        v.doorWaited = -1;
+        this.needlePeak = 0;
+      }
+    }
+    if (now === 'opening' && began.open >= 0 && v.gateWaited < 0 && c.gate.way > 0) v.gateWaited = Math.max(0, m.landing.share);
+    if (now === 'closing') {
+      // Timed from the gate's start, after the warning.
+      if (began.close === 0 && c.gate.way < 0) began.close = began.gate = t;
+      if (began.close > 0 && began.door < 0 && c.door.way < 0) {
+        began.door = t;
+        v.doorWaited = Math.max(0, 1 - m.gate.share);
+      }
+      if (began.gate > 0 && m.gate.share <= 0.012) {
+        v.gateSpeed = Freight.GateTravel / (t - began.gate);
+        began.gate = -1;
+      }
+    }
+    if (now === 'closed' && began.close > 0) {
+      if (began.door > 0) {
+        v.doorSpeed = Freight.Travel / (t - began.door);
+        began.door = -1;
+      }
+      if (m.doorsProved) {
+        v.closeTime = t - began.close;
+        began.close = -1;
+      }
+    }
+    this.needle += (m.gate.striking - this.needle) * Math.min(1, dt / FreightSimulation.NeedleLag);
+    if (now === 'closing' || c.reopening) v.gaugeForce = this.needlePeak = Math.max(this.needlePeak, this.needle);
+  }
+
+  // The landing door shut and locked, and the gate shut: the car could run.
+  get doorsProved() { return this.mechanism.doorsProved; }
+
+  get atRest() {
+    const { mechanism: m, control: c } = this, s = c.state;
+    const settled = (s === 'closed' && c.request !== 'open') || (s === 'open' && c.request === 'open') || s === 'off' || s === 'stalled' || s === 'stranded';
+    return settled && m.atRest && !m.pry && !m.key && !m.push && Math.abs(c.door.speed - c.door.target) < 1e-6 && Math.abs(c.gate.speed - c.gate.target) < 1e-6;
+  }
+}
+</script>
+<script>
+'use strict';
+
 // The simulation as the page works it: the commands and settings with their
 // limits, the cycle command, pause and slow motion, and running only while
 // something moves. Carried over from the Windows app's src/backend.cpp.
@@ -2245,13 +2937,17 @@ const Doors = (() => {
   };
   // The MONXT's motor turns more slowly, and pulls harder.
   const BeltLimits = { highOpen: ['control', 10, 45], highClose: ['control', 6, 30], nudging: ['control', 3, 12], closeTorque: ['control', 1, Nxt.RatedTorque] };
+  const FreightLimits = Object.fromEntries([['mechanism', FreightMechanism], ['control', FreightControl]].flatMap(([part, { Adjust }]) => Object.entries(Adjust).map(([name, range]) => [name, [part, ...range]])));
 
   return class Doors {
     static Limits = Limits;
     static Obstructions = ['none', 'hand', 'gauge'];
 
     constructor() {
-      this.sim = new Simulation();
+      // The doors that slide across; the freight doors are made when they are
+      // first wanted.
+      this.across = this.sim = new Simulation();
+      this.freight = null;
       this.cycling = false;
       this.paused = false;
       this.slow = false;
@@ -2273,9 +2969,12 @@ const Doors = (() => {
       this.onchange();
     }
 
-    // An adjustment's limits, with the operator that is on.
-    limits(name) { return (this.mechanism.belt && BeltLimits[name]) || Limits[name]; }
-    get(name) { return this[Limits[name][0]].settings[name]; }
+    // An adjustment's limits, with the doors and the operator that are on, and
+    // none if it is not one of theirs.
+    limits(name) {
+      return this.sim === this.freight ? FreightLimits[name] : (this.mechanism.belt && BeltLimits[name]) || Limits[name];
+    }
+    get(name) { return this[this.limits(name)[0]].settings[name]; }
     set(name, value) {
       const [part, lo, hi] = this.limits(name);
       this[part].configure({ ...this[part].settings, [name]: clamp(value, lo, hi) });
@@ -2286,8 +2985,10 @@ const Doors = (() => {
       this.mechanism.configure({ ...this.mechanism.settings, [name]: on });
       this.wake();
     }
-    setLightCurtain(on) {
-      this.control.configure({ ...this.control.settings, lightCurtain: on });
+    setLightCurtain(on) { this.setBoard('lightCurtain', on); }
+    // One of the controller's own switches.
+    setBoard(name, on) {
+      this.control.configure({ ...this.control.settings, [name]: on });
       this.wake();
     }
 
@@ -2301,6 +3002,9 @@ const Doors = (() => {
     open() { this.request('open'); }
     close() { this.request('close'); }
     nudge() { this.request('nudge'); }
+    // The Close button let go. The freight doors, set to close only while it is
+    // held, open again unless they are shut.
+    letGo() { if (this.sim === this.freight && this.control.settings.constant && this.control.state !== 'closed') this.open(); }
     // A stop's cycle: open, dwell, close.
     cycle() { this.request('open', true); }
     get command() { return this.cycling && this.control.request === 'open' ? 'cycle' : this.control.request; }
@@ -2317,11 +3021,17 @@ const Doors = (() => {
     setEntrance(key) { this.fit(key); }
     setInterlock(key) { this.fit(undefined, key); }
     setOperator(key) { this.fit(undefined, undefined, key); }
-    fit(entrance = this.mechanism.entrance.key, interlock = this.mechanism.coupled, operator = this.mechanism.operator) {
-      const m = this.mechanism;
-      if (entrance === m.entrance.key && interlock === m.coupled && operator === m.operator) return;
-      const power = this.sim.power;
-      this.sim.fit(entrance, interlock, operator);
+    fit(entrance = this.mechanism.entrance.key, interlock = this.across.mechanism.coupled, operator = this.across.mechanism.operator) {
+      const m = this.across.mechanism, freight = entrance === 'freight', power = this.sim.power;
+      if (freight) {
+        if (this.sim === this.freight) return;
+        this.sim = this.freight ||= new FreightSimulation();
+        this.sim.reset();
+      } else {
+        if (this.sim === this.across && entrance === m.entrance.key && interlock === m.coupled && operator === m.operator) return;
+        this.sim = this.across;
+        this.sim.fit(entrance, interlock, operator);
+      }
       this.sim.power = power;
       this.cycling = false;
       this.wake();
@@ -2376,7 +3086,7 @@ const Doors = (() => {
     // Everything back as it was at the start. The doors, interlock and operator
     // fitted stay.
     reset() {
-      this.mechanism.configure(Mechanism.defaults());
+      this.mechanism.configure(this.mechanism.constructor.defaults());
       this.control.configure(this.control.constructor.defaults(this.mechanism));
       this.sim.reset();
       this.cycling = false;
@@ -2914,10 +3624,18 @@ const Renderer = (() => {
     float lit(vec3 n) { return 1.0; }
     #endif
 
+    // How much of a pixel so wide the wires of a mesh cover, one way: each so
+    // thick, so far apart.
+    float wires(float x, float apart, float thick, float wide) {
+      vec2 e = (x + vec2(0.5, -0.5) * wide) / apart, c = floor(e) * thick + min(fract(e) * apart, thick);
+      return clamp((c.x - c.y) / wide, 0.0, 1.0);
+    }
+
     void main() {
       vec3 n = normalize(vNormal), v = normalize(uEye - vPoint);
       if (dot(n, v) < 0.0) n = -n;
       vec3 albedo = uColor;
+      float cover = 1.0;
       float rough = uRough;
       if (uPattern == 1) {
         // Stainless, brushed up and down.
@@ -2970,6 +3688,10 @@ const Renderer = (() => {
         float far = clamp(length(fwidth(q)) * 70.0, 0.0, 1.0);
         float chips = noise(q * 120.0) * 0.6 + noise(q * 61.0 + 7.0) * 0.55;
         albedo *= mix(0.92 + 0.35 * smoothstep(0.62, 0.72, chips) - 0.5 * smoothstep(0.40, 0.30, chips), 0.95, far);
+      } else if (uPattern == 9) {
+        // Wire mesh, 0.4 by 2.4 in. From afar it is a veil, and close to, wires.
+        vec2 wide = max(fwidth(vLocal.xy), vec2(1e-5));
+        cover = 1.0 - (1.0 - wires(vLocal.x, 0.01016, 0.0027, wide.x)) * (1.0 - wires(vLocal.y, 0.06096, 0.0027, wide.y));
       }
 
       // An edge eased within a pixel or so shines no more sharply than a
@@ -3004,7 +3726,7 @@ const Renderer = (() => {
       // Rolled off like film, then for the screen.
       sum = clamp(sum * (2.51 * sum + 0.03) / (sum * (2.43 * sum + 0.59) + 0.14), 0.0, 1.0);
       sum = pow(sum, vec3(1.0 / 2.2));
-      color = vec4(sum, 1.0);
+      color = vec4(sum * cover, cover);
     }`;
 
   // Parts in phantom: a tint, clear head-on and plainer toward its edges.
@@ -3073,6 +3795,8 @@ const Renderer = (() => {
     static FieldOfView = (30 * Math.PI) / 180;
     // How far off the pointer can pick a point out. A taller building sets its own.
     static Reach = 64;
+    // The pattern of wire mesh, which is seen through, and casts no shadow.
+    static Mesh = 9;
     // What there is to light: its middle, how far the shadows reach from there
     // and through it, how far back the whole of it is seen from, and how far
     // it goes on behind what is looked at. A bigger scene sets its own room.
@@ -3186,9 +3910,9 @@ const Renderer = (() => {
       return mesh;
     }
 
-    // What there is to draw: solid, in phantom, and lines alone.
+    // What there is to draw: solid, wire mesh, in phantom, and lines alone.
     gather(root, phantom) {
-      const solid = [], ghost = [], ink = [];
+      const solid = [], mesh = [], ghost = [], ink = [];
       const visit = (part, world, airy) => {
         if (!part.visible) return;
         airy = airy || part.airy;
@@ -3197,12 +3921,13 @@ const Renderer = (() => {
           const item = { material, shape, world: part.world, airy };
           if (material.ink) ink.push(item);
           else if (material.clear || (material.phantom && phantom)) ghost.push(item);
+          else if (material.pattern === Renderer.Mesh) mesh.push(item);
           else solid.push(item);
         }
         for (const child of part.children) visit(child, part.world, airy);
       };
       visit(root, Matrix.identity(), false);
-      return { solid, ghost, ink };
+      return { solid, mesh, ghost, ink };
     }
 
     view(camera, width, height) {
@@ -3253,7 +3978,7 @@ const Renderer = (() => {
       const gl = this.gl;
       if (gl.isContextLost()) return;
       const { width, height } = this.canvas;
-      const { solid, ghost, ink } = this.gather(root, phantom);
+      const { solid, mesh, ghost, ink } = this.gather(root, phantom);
       const main = this.main(shadows), sun = shadows && this.cast(solid, camera);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -3298,9 +4023,11 @@ const Renderer = (() => {
       const near = (items) => items.map((item) => [away(item), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
       this.drawAll(main, near(solid), wear);
 
-      // In phantom, farthest first, then their edges and the lines.
+      // Mesh over what it stands before, as much as its wires cover. Then what is
+      // in phantom, farthest first, and its edges and the lines.
       gl.enable(gl.BLEND);
       gl.depthMask(false);
+      if (mesh.length) this.drawAll(main, near(mesh).reverse(), wear);
       // Fainter close up, where they stand before what is being looked at.
       const faint = Math.min(1, Math.max(0.35, camera.distance / 2.5));
       const p = this.phantom;
@@ -6034,9 +6761,920 @@ const Scene = (() => {
     }
 
     static CarDoorFace = Z.carDoor[0];
+    static Near = 1.6;
+    static Room = Renderer.Entrance;
     static Places = { Hd, R };
   };
 })();
+</script>
+<script>
+'use strict';
+
+// A freight elevator's cab: as wide as its opening, ten feet deep, its walls of
+// painted steel with oak rails along them for what is rolled in to knock
+// against, a floor of steel plate, a flat ceiling with the lamps let into it,
+// and the operating panel on the side wall by the gate. It has no front but the
+// gate.
+//
+// Like the other cab it is open on whatever side it is looked at from, or can be
+// shown see-through.
+class FreightCab {
+  static Height = Freight.Height + 0.05;
+  static Roof = FreightCab.Height + 0.07;
+  static Depth = 120 * 0.0254;
+  // How far behind the platform's edge the walls begin, past the gate's rails.
+  static Setback = 4.5 * 0.0254;
+
+  constructor(car, edge) {
+    const { box, discAt, plate, Shape } = Shapes;
+    const { Stainless, CarStainless, CarBracket, GrayPaint, Wood, Insulator, WhitePlastic, DialInk, Bright, StopRed, Zinc } = Look.Paint;
+    const Wall = { color: [0.3, 0.325, 0.3], rough: 0.55, pattern: 4 }, Trim = { color: [0.12, 0.13, 0.125], rough: 0.5, pattern: 4 };
+    const Oak = { color: [0.3, 0.19, 0.09], rough: 0.7, pattern: 5 }, Floor = { color: [0.3, 0.3, 0.3], metal: 0.85, rough: 0.48, pattern: 4 };
+    const H = Freight.Half, Hi = FreightCab.Height, out = H + 0.0508, z0 = edge + FreightCab.Setback, z2 = edge + FreightCab.Depth;
+    this.box = { x0: -H, x1: H, z0, z2, top: Hi };
+    this.lamps = {};
+    const part = () => { const p = new Part(car); p.airy = true; return p; };
+    this.floor = part();
+    this.left = part();
+    this.right = part();
+    this.back = part();
+    this.roof = part();
+    const glow = (name, color) => (this.lamps[name] = Look.lamp(color));
+
+    // The platform: its steel under it, the floor plates, and the sill.
+    this.floor.put(GrayPaint, box(-out, -0.2, edge, out, -0.012, edge + 0.012, 0.001), box(-out, -0.2, edge + 0.012, out, -0.012, z2, 0.002));
+    this.floor.put(Floor, box(-out, -0.012, edge, out, 0, z2, 0.001));
+    // Raised lozenges on the plate near the edge, where it shows; farther in they
+    // would only flicker.
+    const tread = new Shape();
+    for (let i = 0; i < 46; ++i)
+      for (let j = 0; j < 14; ++j) {
+        const t = ((i + j) % 2 ? 1 : -1) * (Math.PI / 4), c = Math.cos(t), s = Math.sin(t), x = -1.17 + 0.052 * i, z = edge + 0.14 + 0.052 * j;
+        const p = [[0.013, 0], [0, 0.0035], [-0.013, 0], [0, -0.0035]].map(([a, b]) => [x + a * c - b * s, z + a * s + b * c]);
+        const k = tread.count;
+        for (const [a, b] of p) tread.vertex(a, 0.0002, b, a - x, 0.9, b - z);
+        tread.vertex(x, 0.0016, z, 0, 1, 0);
+        for (let n = 0; n < 4; ++n) tread.tri(k + n, k + ((n + 1) % 4), k + 4);
+      }
+    this.floor.put(Floor, tread);
+
+    // The walls: flanged steel sheets, three oak rails bolted along them. Shown
+    // see-through each is one clear sheet with its rails.
+    this.solids = [];
+    this.sheets = [];
+    const wall = (p, from, to, place, count) => {
+      const solid = new Part(p), sheet = new Part(p), each = (to - from) / count;
+      this.solids.push(solid);
+      this.sheets.push(sheet);
+      sheet.put(CarStainless, place(box(from, 0, -0.045, to, Hi, 0, 0.001)));
+      const s = (m, ...shapes) => solid.put(m, ...shapes.map(place));
+      for (let k = 0; k < count; ++k) s(Wall, box(from + k * each + 0.0015, 0.1, -0.045, from + (k + 1) * each - 0.0015, Hi, 0, 0.0015));
+      s(Trim, box(from, 0, -0.045, to, 0.1, 0.005, 0.001));
+      for (const y of [0.3, 0.74, 1.18]) {
+        s(Oak, box(from + 0.02, y, 0, to - 0.02, y + 0.14, 0.028, 0.004));
+        for (let k = 0; k < count; ++k) for (const q of [y + 0.035, y + 0.105]) s(Zinc, discAt(from + (k + 0.5) * each, q, 0.009, 0.0275, 0.0305, { segments: 14 }));
+      }
+    };
+    const turned = (way, x) => (shape) => { const f = ([a, b, c]) => [way * c, b, -way * a]; return shape.map(f, f).move(x, 0, 0); };
+    wall(this.left, -z2, -z0, turned(1, -H), 5);
+    wall(this.right, z0, z2, turned(-1, H), 5);
+    const facing = (shape) => { const f = ([a, b, c]) => [-a, b, -c]; return shape.map(f, f).move(0, 0, z2 - 0.045); };
+    wall(this.back, -H, H, facing, 4);
+    // The angles the walls end in, to either side of the gate.
+    for (const [p, way] of [[this.left, -1], [this.right, 1]]) p.put(Trim, box(way * H, 0, z0 - 0.006, way * out, Hi, z0, 0.001), box(way * H, 0, z0 - 0.006, way * (H + 0.006), Hi, z0 + 0.045, 0.001));
+
+    // The operating panel, on the left wall by the gate, between the rails and
+    // above: made as if it faced the car's back, and turned.
+    const panel = (shape) => { const f = ([a, b, c]) => [c, b, -a]; return shape.map(f, f).move(-H, 0, z0 + 0.34); };
+    const put = (m, ...shapes) => this.left.put(m, ...shapes.map(panel));
+    const face = 0.05;
+    put(Stainless, box(-0.13, 1.38, 0, 0.13, 2.0, face, 0.003));
+    put(DialInk, box(-0.06, 1.865, face - 0.001, 0.06, 1.955, face + 0.0012, 0.0005));
+    put(glow('floor', [1, 0.35, 0.06]), plate([[-0.004, -0.024], [0.004, -0.024], [0.004, 0.024], [-0.001, 0.024], [-0.012, 0.014], [-0.009, 0.0105], [-0.004, 0.0148]], face + 0.001, face + 0.002, { bevel: 0.0001 }).move(0, 1.91));
+    const button = (x, y, text, name, color) => {
+      put(Bright, discAt(x, y, 0.0205, face - 0.001, face + 0.0028, { bore: 0.0152 }));
+      put(name ? glow(name, color) : WhitePlastic, discAt(x, y, 0.0148, face - 0.001, face + 0.0045, { bevel: 0.0012 }));
+      if (text) put(DialInk, Lettering.words(text, x, y - 0.033, 0.0115, face + 0.0004));
+    };
+    for (let k = 0; k < 4; ++k) {
+      button(k % 2 ? 0.05 : -0.05, 1.755 + 0.06 * (k >> 1), '');
+      put(DialInk, Lettering.words(String(k + 1), (k % 2 ? 0.05 : -0.05) - 0.034, 1.755 + 0.06 * (k >> 1), 0.014, face + 0.0004));
+    }
+    button(-0.05, 1.655, 'OPEN', 'doorOpen', [0.3, 0.95, 0.45]);
+    button(0.05, 1.655, 'CLOSE', 'doorClose', [0.95, 0.9, 0.78]);
+    button(-0.05, 1.565, 'ALARM', 'alarm', [0.75, 0.3, 0.03]);
+    put(StopRed, discAt(0.05, 1.565, 0.011, face, face + 0.018), discAt(0.05, 1.565, 0.0235, face + 0.016, face + 0.029, { bevel: 0.004 }));
+    put(DialInk, Lettering.words('STOP', 0.05, 1.526, 0.0115, face + 0.0004));
+    put(DialInk, box(-0.11, 1.4, face - 0.001, 0.11, 1.497, face + 0.0006, 0.0002));
+    put(WhitePlastic, Lettering.words('CAPACITY', 0, 1.474, 0.018, face + 0.001), Lettering.words('10000 LB', 0, 1.44, 0.024, face + 0.001), Lettering.words('FREIGHT ONLY', 0, 1.412, 0.0125, face + 0.001));
+
+    // The ceiling, its four lamps let into it behind bars, and the roof's beams.
+    const clear = (m) => Object.assign({ ...m }, { phantom: true });
+    const holes = [], mid = (z0 + z2) / 2, lampsAt = [-0.6, 0.6].flatMap((x) => [mid - 0.72, mid + 0.72].map((z) => [x, z]));
+    for (const [x, z] of lampsAt) holes.push([[z - 0.3, x - 0.2], [z + 0.3, x - 0.2], [z + 0.3, x + 0.2], [z - 0.3, x + 0.2]]);
+    this.roof.put(clear(Wall), plate([[z0, -out], [z2, -out], [z2, out], [z0, out]], Hi, Hi + 0.004, { holes, bevel: 0.0005 }).alongY());
+    this.roof.put(CarBracket, box(-out, Hi + 0.004, z0, out, Hi + 0.07, z0 + 0.006, 0.001), box(-out, Hi + 0.004, z2 - 0.006, out, Hi + 0.07, z2, 0.001));
+    for (let k = 1; k < 4; ++k) { const z = z0 + ((z2 - z0) * k) / 4; this.roof.put(CarBracket, box(-out, Hi + 0.004, z - 0.003, out, Hi + 0.055, z + 0.003, 0.001)); }
+    const ceiling = clear(glow('ceiling', [1, 0.95, 0.85]));
+    this.lamps.ceiling = ceiling;
+    for (const [x, z] of lampsAt) {
+      this.roof.put(ceiling, box(x - 0.2, Hi + 0.03, z - 0.3, x + 0.2, Hi + 0.045, z + 0.3, 0.001));
+      for (let k = -2; k <= 2; ++k) this.roof.put(CarBracket, box(x + 0.07 * k - 0.004, Hi - 0.002, z - 0.3, x + 0.07 * k + 0.004, Hi + 0.003, z + 0.3, 0.0005));
+    }
+  }
+
+  // Open toward the eye, or see-through all round, its lights as the doors have
+  // them.
+  pose(eye, { cab = true, phantom = false }, control) {
+    const { x0, x1, z2 } = this.box;
+    this.floor.visible = this.roof.visible = cab;
+    this.left.visible = cab && (phantom || eye[0] > x0);
+    this.right.visible = cab && (phantom || eye[0] < x1);
+    this.back.visible = cab && (phantom || eye[2] < z2);
+    for (const solid of this.solids) solid.visible = !phantom;
+    for (const sheet of this.sheets) sheet.visible = phantom;
+    const show = (name, on, glow = 0.9) => { this.lamps[name].glow = on ? glow : 0; };
+    show('ceiling', true, 1);
+    show('floor', true, 1);
+    show('doorOpen', control.request === 'open');
+    show('doorClose', control.state === 'closing');
+    show('alarm', false);
+  }
+
+  labels(add, height, phantom) {
+    const { x0, z0, z2, top } = this.box;
+    add('car operating panel', x0 + 0.05, 1.96 + height, z0 + 0.34);
+    if (this.left.visible && !phantom) add('oak rail', x0 + 0.03, 0.81 + height, z2 - 0.5);
+    add('cab ceiling', x0 + 0.5, top + height, z2 - 0.4);
+  }
+}
+</script>
+<script>
+'use strict';
+
+// The freight entrance in three dimensions, posed from freight.js.
+//
+// x = 0 is the middle of the opening, y = 0 the landing's floor, and z = 0 the
+// hoistway's face of its wall, with the car toward +z. The platform's edge is
+// 5 in. from there. The landing door runs in between, and outside the platform,
+// on either side of it, what works the doors: the operators and their chains
+// against the wall, and, on the car, the retiring cam to the right and the
+// gate's counterweight to the left. What is there has to pass what is on the
+// wall when the car runs, so nothing on the wall comes out past `Z.wall`, and
+// nothing on the car nearer than `Z.car`, but the interlock's roller and the cam.
+const FreightScene = (() => {
+  const F = Freight, In = 0.0254, { BiParting, RetiringCam } = F;
+  const { box, disc, discAt, lathe, circle, rect, roundRect, hull, plate, tube, bolt, Shape } = Shapes;
+  const { Paint, Lit, lamp, at } = Look;
+  const { Zinc, Bright, Stainless, GrayPaint, Rubber, Brass, Casting, BlackSteel, Insulator, ChainSteel, MotorPaint, Galvanized, WhitePlastic, Block, Plaster, Tag, StopRed, Wood, DialFace, DialInk, Nylon, GrayCast } = Paint;
+  const { cos, sin, asin, acos, PI, min, max, abs, hypot, round, sign } = Math;
+  const clamp = (v, lo, hi) => min(max(v, lo), hi);
+
+  const DoorGray = { color: [0.1, 0.115, 0.097], rough: 0.5, pattern: 4 };
+  const GateGray = { color: [0.13, 0.145, 0.125], rough: 0.5, pattern: 4 };
+  const Mesh = { color: [0.3, 0.31, 0.31], metal: 0.6, rough: 0.5, pattern: 9 };
+  const RailSteel = { color: [0.3, 0.31, 0.32], metal: 0.8, rough: 0.5, pattern: 4 };
+  const SillSteel = { color: [0.36, 0.355, 0.35], metal: 0.9, rough: 0.42, pattern: 4 };
+  const BarPaint = { color: [0.1, 0.106, 0.115], rough: 0.5, pattern: 4 };
+  const Glass = { color: [0.5, 0.62, 0.58], clear: 0.2 };
+  const Concrete = { color: [0.27, 0.262, 0.25], rough: 0.88, pattern: 4 };
+  const Plated = { color: [0.6, 0.47, 0.2], metal: 1, rough: 0.38 };  // zinc, dipped yellow
+  const Carton = { color: [0.4, 0.26, 0.135], rough: 0.85, pattern: 4 };
+
+  const H = F.Half, Hd = F.Height, Hm = Hd / 2, Top = Hd + F.Lap, T = F.Travel;
+
+  // ---- Where things stand, across and up. ----
+
+  // The sections' half width, the guide rails, and the operators' sheaves, whose
+  // chains come down inside and outside of the interlock.
+  const Wide = H + 1 * In, Rail = [1.262, 1.324], SheaveR = 0.0826, InnerX = 1.345, SheaveX = InnerX + SheaveR, OuterX = SheaveX + SheaveR, SheaveY = 2.68;
+  // The lower section's hanger bar, the top of the hook on it, and the
+  // interlock, whose arm is pivoted below the hook and has its roller above.
+  const Bar = [Hm - 0.165, Hm - 0.085], HookY = Hm - 0.075, LockX = 1.43;
+  const PivotY = HookY - 0.1425, RollerArm = 0.25, RollerY = PivotY + RollerArm, RollerR = 0.03;
+  // The upper section's latches, where the chains are held, and the lower one's
+  // rods.
+  const LatchY = Hm + 0.09, RodTop = Hm + 0.8;
+  const GuideTop = Top + T + 0.14, GuideFoot = -T - 0.2;
+  // The gate, its rails' tops and its sheaves over them.
+  const GateFoot = 0.25 * In, GateSheaveR = 0.07, GateX = 1.235, GateSheaveY = F.GateHeight + F.GateTravel + 0.13, GateTop = GateSheaveY + 0.15;
+  const Weight = { x: -GateX - 2 * GateSheaveR, high: 1.4, top: 4.2 };
+
+  // ---- How deep they stand. ----
+
+  const Platform = 5 * In;
+  const Z = {
+    sheet: [0.01, 0.0127], frame: 0.0727, sill: [0.004, 0.108], rail: [0.012, 0.066], latch: [0.0675, 0.0735], bar: [0.0745, 0.0855], chain: 0.088,
+    wall: 0.11, car: Platform, pivot: 0.036, roller: 0.105, gate: [0.168, 0.206], gateChain: [0.18, 0.196],
+  };
+  // The cam's face with the cam dropped: where it has the roller all the way in.
+  const CamFace = Z.roller + RollerR - BiParting.Throw, CamPin = CamFace + 0.018, CamBack = CamPin + RetiringCam.Link * cos(RetiringCam.Dropped);
+  const CamCrank = { y: 2.72, z: 0.262 };
+
+  // ---- Shapes seen from the side: an outline up and deep, cut so thick across. ----
+
+  const sidePlate = (outline, x0, x1, options) => plate(outline, x0, x1, options).alongX();
+  const sideDisc = (y, z, r, x0, x1, options) => disc(r, x0, x1, options).alongX().move(0, y, z);
+  const sideHull = (circles, x0, x1, options) => sidePlate(hull(circles), x0, x1, options);
+  // Swung about a pin across: a positive turn takes its top toward the car.
+  const tilt = (part, x, y, z, turn) => { const c = cos(turn), s = sin(turn); part.local = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, x, y, z, 1]; };
+  // A shape a meter high, stretched from one point to another, both up and deep.
+  const span = (part, x, [y0, z0], [y1, z1]) => {
+    const dy = y1 - y0, dz = z1 - z0, l = hypot(dy, dz) || 1e-9;
+    part.local = [1, 0, 0, 0, 0, dy, dz, 0, 0, -dz / l, dy / l, 0, x, y0, z0, 1];
+  };
+  // The same on the other side of the entrance.
+  const both = (make) => [-1, 1].map(make);
+  const across = (way, x0, y0, z0, x1, y1, z1, bevel) => box(way * x0, y0, z0, way * x1, y1, z1, bevel);
+
+  // ---- Roller chain. ----
+
+  const Pitch = 0.01905, Unit = 2 * Pitch;
+  // One link, a pitch up from the origin, and the next.
+  const link = (k) => {
+    const s = new Shape(), z = k % 2 ? 0.0066 : 0.0047, y = k * Pitch;
+    const side = hull([[0, y, 0.0062], [0, y + Pitch, 0.0062]], 10);
+    return s.add(plate(side, -z - 0.0016, -z, { bevel: 0 }), plate(side, z, z + 0.0016, { bevel: 0 }), at(lathe([[0.0052, -0.0046], [0.0052, 0.0046]], 8), 0, y));
+  };
+  const strips = [64, 32, 16, 8, 4, 2, 1].map((units) => [units, new Shape().add(...Array.from({ length: 2 * units }, (_, k) => link(k)))]);
+  // A run of it straight up from whatever it is made fast to, as far as a sheave.
+  class Run {
+    constructor(parent, x, z) {
+      this.parts = strips.map(([units, shape]) => {
+        const part = new Part(parent);
+        part.shapes.set(ChainSteel, shape);
+        return [units, part];
+      });
+      Object.assign(this, { x, z });
+    }
+    set(from, to) {
+      let left = clamp(round((to - from) / Unit), 0, 127), y = from;
+      for (const [units, part] of this.parts) {
+        part.visible = left >= units;
+        if (!part.visible) continue;
+        part.at(this.x, y, this.z);
+        left -= units;
+        y += units * Unit;
+      }
+    }
+  }
+  // Round the top of a sheave, a little way on past either side.
+  const wrap = (r, z) => {
+    const s = new Shape(), count = 2 * Math.ceil((PI * r) / Unit) + 2;
+    for (let k = -1; k < count; ++k) s.add(link(abs(k % 2)).move(r, k % 2 ? -Pitch : 0).move(0, -Pitch / 2).turnZ(((k + 0.5) * Pitch) / r));
+    return s.move(0, 0, z);
+  };
+  // The sheave itself, grooved for it.
+  const sheave = (r, z) => {
+    const spokes = Array.from({ length: 5 }, (_, k) => circle(0.58 * r * cos((2 * PI * k) / 5), 0.58 * r * sin((2 * PI * k) / 5), 0.19 * r));
+    return new Shape().add(plate(circle(0, 0, r - 0.006, 48), z - 0.003, z + 0.003, { holes: spokes }),
+                           lathe([[r - 0.012, z - 0.009], [r + 0.006, z - 0.009], [r + 0.006, z - 0.0085], [r - 0.006, z - 0.004], [r - 0.006, z + 0.004], [r + 0.006, z + 0.0085], [r + 0.006, z + 0.009], [r - 0.012, z + 0.009], [r - 0.012, z - 0.009]], 48),
+                           disc(0.016, z - 0.011, z + 0.011));
+  };
+
+  return class FreightScene {
+    constructor() {
+      this.root = new Part();
+      this.lamps = {};
+      this.buildLanding();
+      this.buildSections();
+      this.buildOperators();
+      this.buildInterlock();
+      this.buildCar();
+      this.buildGate();
+      this.buildCam();
+      this.buildDoorway();
+      this.frame = { middle: [0, 1.5], wide: 2.3, high: 3.55, tall: [-1.3, 4.7], deep: [-1.5, 3.2] };
+    }
+
+    // How much there is to light: the renderer's room for it.
+    static Room = { middle: [0, 1.5, 0.9], radius: 4.3, deep: 9, whole: 4, beyond: 14 };
+    static CarDoorFace = Z.gate[0];
+    // Nearer than this its parts are named, and not only its assemblies.
+    static Near = 3.2;
+    static Places = { Platform, Z, Wide, SheaveY, InnerX, OuterX, LockX, RollerY, RollerR, CamFace, GateFoot, GateTop, Bar, HookY, Weight };
+
+    lampFor(name, color) { return (this.lamps[name] = lamp(color)); }
+
+    // The hoistway's wall, with its steel frame round the opening, the landing's
+    // floor, and what is on the wall there.
+    buildLanding() {
+      const walls = (this.walls = new Part(this.root)), x = 1.98, y0 = -1.55, y1 = 4.72;
+      const w = H + 0.05, over = Hd + 0.05;
+      walls.put(Block, plate(rect(-x, y0, x, y1), -0.25, 0, { holes: [rect(-w, -0.2, w, over)], bevel: 0.002 }));
+      walls.put(Plaster, plate([[-x, 0], [-w, 0], [-w, over], [w, over], [w, 0], [x, 0], [x, y1], [-x, y1]], -0.262, -0.25));
+      walls.put(DoorGray, box(-w, 0, -0.27, -H, over, 0.008), box(H, 0, -0.27, w, over, 0.008), box(-H, Hd, -0.27, H, over, 0.008),
+                box(-H - 0.1, 0, -0.276, -H, Hd + 0.1, -0.262), box(H, 0, -0.276, H + 0.1, Hd + 0.1, -0.262), box(-H, Hd, -0.276, H, Hd + 0.1, -0.262));
+      // Its flanges on the hoistway's side, that the guide rails are bolted to.
+      for (const way of [-1, 1]) walls.put(GrayPaint, across(way, H + 0.03, GuideFoot, 0, H + 0.125, GuideTop, 0.0095));
+
+      // What it is, over it, and the buttons beside it.
+      walls.put(BlackSteel, box(-0.62, Hd + 0.17, -0.27, 0.62, Hd + 0.33, -0.262));
+      const back = (shape) => { const f = ([a, b, c]) => [-a, b, -c]; return shape.map(f, f); };
+      walls.put(WhitePlastic, back(Lettering.words('FREIGHT ELEVATOR', 0, Hd + 0.25, 0.085, 0.2712)));
+      const cx = -(H + 0.32), face = -0.268;
+      walls.put(Stainless, box(cx - 0.065, 0.98, face, cx + 0.065, 1.36, -0.262, 0.001));
+      const station = [['OPEN', 1.3, 'hallOpen', [0.2, 0.9, 0.4]], ['CLOSE', 1.2, 'hallClose', [0.95, 0.9, 0.78]], ['STOP', 1.08]];
+      for (const [text, y, name, color] of station) {
+        walls.put(Bright, discAt(cx, y, 0.021, face - 0.003, face, { bore: 0.0155 }));
+        walls.put(name ? this.lampFor(name, color) : StopRed, name ? discAt(cx, y, 0.015, face - 0.005, face) : discAt(cx, y, 0.026, face - 0.024, face - 0.012, { bevel: 0.004 }));
+        if (!name) walls.put(StopRed, discAt(cx, y, 0.013, face - 0.014, face));
+        walls.put(DialInk, back(Lettering.words(text, -cx, y - 0.043, 0.014, -face + 0.0003)));
+      }
+      // The key box of the emergency unlocking device, level with the interlock,
+      // its chain going through the wall to the arm.
+      const ky = 1.5;
+      walls.put(DoorGray, box(LockX - 0.07, ky - 0.1, -0.3, LockX + 0.07, ky + 0.1, -0.262, 0.002));
+      this.keyDoor = new Part(walls).put(DoorGray, box(-0.14, -0.1, -0.006, 0, 0.1, 0, 0.001)).put(Brass, discAt(-0.12, 0, 0.011, -0.01, -0.006));
+      this.keyChain = new Part(walls).put(Brass, box(-0.002, 0, -0.002, 0.002, 1, 0.002, 0.0002));
+      this.keyHole = [ky - 0.03, -0.02];
+      walls.put(Insulator, discAt(LockX, ky - 0.03, 0.011, 0, 0.003, { bore: 0.005 }));
+
+      // The landing door's controller, a box on the hoistway wall, and its pipes
+      // to the motors and the interlock.
+      const bx = 1.77;
+      walls.put(Galvanized, box(bx - 0.15, 2.3, 0.0005, bx + 0.15, 2.78, 0.1, 0.003));
+      walls.put(GrayPaint, box(bx - 0.143, 2.307, 0.1, bx + 0.143, 2.773, 0.1035, 0.001));
+      walls.put(BlackSteel, discAt(bx - 0.115, 2.54, 0.011, 0.1035, 0.109));
+      const pipe = (...path) => walls.put(Galvanized, tube(path, 0.011, 10));
+      pipe([bx - 0.05, 2.78, 0.03], [bx - 0.05, 3.03, 0.03], [-SheaveX, 3.03, 0.03], [-SheaveX, SheaveY + 0.13, 0.03]);
+      pipe([bx - 0.15, 2.6, 0.03], [SheaveX + 0.06, 2.6, 0.03]);
+      pipe([bx - 0.1, 2.3, 0.03], [bx - 0.1, 1.42, 0.03], [LockX + 0.045, 1.42, 0.03]);
+
+      const floor = new Part(this.root);
+      floor.put(Concrete, box(-x, -0.2, -1.9, x, 0, -0.1, 0.002));
+      floor.put(SillSteel, box(-H - 0.04, -0.1, -0.1, H + 0.04, 0, 0, 0.002));
+    }
+
+    // Which floor it is, on a plate on either jamb.
+    nameFloor(text, main = false) { this.jambs = JambPlate.put(this.walls, text, { half: H, z: -0.158, main }); }
+
+    // The two sections in their rails.
+    buildSections() {
+      const guides = new Part(this.root), [r0, r1] = Rail, [z0, z1] = Z.rail;
+      for (const way of [-1, 1]) {
+        guides.put(RailSteel, across(way, r1 - 0.005, GuideFoot, z0, r1, GuideTop, z1, 0.0008), across(way, r0, GuideFoot, z0, r1, GuideTop, z0 + 0.004, 0.0008), across(way, r0, GuideFoot, z1 - 0.004, r1, GuideTop, z1, 0.0008));
+        for (let y = GuideFoot + 0.15; y < GuideTop; y += 0.62) guides.put(Zinc, at(bolt(0, 0, 0, 0.009), way * 1.337, y, 0.0095));
+        // What the lower section's bar comes down on, adjusted by a bolt.
+        const y = Bar[0] - T;
+        guides.put(GrayPaint, across(way, r1, y - 0.1, 0.03, r1 + 0.008, y - 0.02, 0.098), across(way, r1, y - 0.045, 0.06, r1 + 0.055, y - 0.035, 0.098));
+        guides.put(Zinc, disc(0.008, 0, 0.1, { segments: 16 }).alongY().move(way * (r1 + 0.032), y - 0.1, 0.08), at(disc(0.0125, -0.008, 0, { segments: 6 }).alongY(), way * (r1 + 0.032), y, 0.08));
+      }
+
+      const [s0, s1] = Z.sheet, frame = (part, y0, y1) => {
+        const f = Z.frame;
+        for (const way of [-1, 1]) part.put(DoorGray, across(way, Wide - 0.005, y0, s1, Wide, y1, f, 0.0008), across(way, Wide - 0.045, y0, f - 0.005, Wide, y1, f, 0.0008));
+        for (const [a, b] of [[y0, y0 + 0.005], [y1 - 0.005, y1]]) part.put(DoorGray, box(-Wide, a, s1, Wide, b, f, 0.0008));
+        for (const [a, b] of [[y0, y0 + 0.045], [y1 - 0.045, y1]]) part.put(DoorGray, box(-Wide, a, f - 0.005, Wide, b, f, 0.0008));
+        // The stiffeners, every two feet.
+        for (const x of [-24 * In, 0, 24 * In]) part.put(DoorGray, box(x - 0.003, y0 + 0.004, s1, x + 0.003, y1 - 0.004, f - 0.006, 0.0008), box(x - 0.003, y0 + 0.004, f - 0.011, x + 0.04, y1 - 0.004, f - 0.006, 0.0008));
+        // Its shoes, in the rails.
+        for (const way of [-1, 1]) for (const y of [y0 + 0.16, y1 - 0.2]) {
+          part.put(Casting, across(way, Wide, y - 0.05, 0.02, r0 + 0.046, y + 0.05, 0.058, 0.003));
+          part.put(Zinc, across(way, Wide - 0.05, y - 0.045, f, Wide + 0.004, y + 0.045, f + 0.005, 0.001), at(bolt(0, 0, 0, 0.007), way * (Wide - 0.025), y + 0.025, f + 0.005), at(bolt(0, 0, 0, 0.007), way * (Wide - 0.025), y - 0.025, f + 0.005));
+        }
+      };
+
+      // The upper one: its sheet with the wire-glass window, and the rubber along
+      // its foot.
+      const upper = (this.upper = new Part(this.root)), pane = [0.72, 1.46, 0.84, 1.78];
+      upper.put(DoorGray, plate(rect(-Wide, Hm + 0.012, Wide, Top), s0, s1, { holes: [rect(...pane)] }));
+      frame(upper, Hm + 0.02, Top);
+      const [p0, q0, p1, q1] = pane;
+      for (const z of [s0 - 0.004, s1]) upper.put(DoorGray, plate(rect(p0 - 0.03, q0 - 0.03, p1 + 0.03, q1 + 0.03), z, z + 0.004, { holes: [rect(p0 + 0.004, q0 + 0.004, p1 - 0.004, q1 - 0.004)] }));
+      upper.put(Glass, box(p0, q0, 0.0095, p1, q1, 0.0135));
+      const wires = new Part(upper);
+      wires.airy = true;
+      for (let x = p0 + 0.0225; x < p1; x += 0.025) wires.put(BlackSteel, box(x - 0.0003, q0, 0.0112, x + 0.0003, q1, 0.0118, 0));
+      for (let y = q0 + 0.0225; y < q1; y += 0.025) wires.put(BlackSteel, box(p0, y - 0.0003, 0.0112, p1, y + 0.0003, 0.0118, 0));
+      upper.put(Rubber, sidePlate([[Hm + 0.022, 0.012], [Hm + 0.006, 0.014], [Hm - 0.001, 0.026], [Hm - 0.003, 0.04], [Hm - 0.001, 0.054], [Hm + 0.006, 0.066], [Hm + 0.022, 0.07]], -Wide + 0.008, Wide - 0.008));
+      // The latches at its corners, which the chains pull it up by.
+      const [l0, l1] = Z.latch;
+      for (const way of [-1, 1]) upper.put(Zinc, across(way, Wide - 0.06, Hm + 0.03, Z.frame, Wide + 0.075, Hm + 0.13, Z.frame + 0.005, 0.001), at(bolt(0, 0, 0, 0.007), way * (Wide - 0.03), Hm + 0.1, Z.frame + 0.005), at(bolt(0, 0, 0, 0.007), way * (Wide - 0.03), Hm + 0.055, Z.frame + 0.005));
+      this.latches = both((way) => {
+        const part = new Part(upper), s = (x, y) => [way * x, y];
+        part.put(Plated, plate([s(-0.018, 0.02), s(0.055, 0.045), s(0.062, 0.015), s(0.02, -0.02), s(0.014, -0.122), s(-0.022, -0.13), s(-0.022, -0.115), s(-0.004, -0.108), s(-0.016, -0.02)], 0.0005, 0.0065));
+        part.put(Zinc, discAt(0, 0, 0.011, 0, 0.011), discAt(way * 0.053, 0.03, 0.0065, 0, 0.014));
+        return part;
+      });
+      this.latchAt = [1.292, Hm + 0.06, Z.frame + 0.006];
+
+      // The lower one, its trucking sill and the bar across it.
+      const lower = (this.lower = new Part(this.root));
+      lower.put(DoorGray, box(-Wide, -F.Lap, s0, Wide, Hm - 0.02, s1, 0.0006));
+      frame(lower, -F.Lap, Hm - 0.02);
+      const [a, b] = Z.sill, top = Hm - 0.003;
+      lower.put(SillSteel, sidePlate([[top, a], [top, b], [top - 0.014, b], [top - 0.072, Z.frame + 0.001], [top - 0.072, Z.frame - 0.004], [top - 0.0127, b - 0.02], [top - 0.0127, 0.01], [top - 0.05, 0.01], [top - 0.05, a]], -Wide, Wide, { bevel: 0.0008 }));
+      // Its bar, out past the rails, on brackets from the frame; the pins the
+      // latches hook; and at its ends the shelves the chain rods stand in.
+      const [b0, b1] = Bar, [y0, y1] = Z.bar;
+      lower.put(BarPaint, box(-OuterX - 0.022, b0, y0, OuterX + 0.022, b1, y1, 0.0015));
+      for (const way of [-1, 1]) {
+        lower.put(BarPaint, across(way, OuterX - 0.022, b0 + 0.03, y1, OuterX + 0.022, b0 + 0.04, y1 + 0.02, 0.001));
+        lower.put(Zinc, discAt(way * (1.292 - 0.01), b1 + 0.008, 0.008, y0 - 0.001, y1 + 0.004), across(way, 1.27, b1 - 0.01, y0, 1.294, b1 + 0.014, y0 + 0.005));
+        lower.put(Zinc, box(way * OuterX - 0.005, b0 + 0.005, Z.chain + 0.004 - 0.005, way * OuterX + 0.005, RodTop, Z.chain + 0.005, 0.001));
+        for (const y of [b0 + 0.024, b0 + 0.046]) lower.put(Zinc, at(disc(0.0105, -0.005, 0.005, { segments: 6 }).alongY(), way * OuterX, y, Z.chain + 0.004));
+        for (const x of [0.4, 0.95]) lower.put(Zinc, at(bolt(0, 0, 0, 0.008), way * x, b0 + 0.02, y1), at(bolt(0, 0, 0, 0.008), way * x, b1 - 0.02, y1));
+      }
+      // The ratchet hook on the bar's top edge, turned in over the interlock.
+      lower.put(Plated, sidePlate([[b1 - 0.05, y1], [b1 - 0.05, y1 + 0.008], [HookY + 0.014, y1 + 0.008], [HookY + 0.014, 0.066], [HookY, 0.056], [HookY, y1]], LockX - 0.012, LockX + 0.012));
+      lower.put(Zinc, at(bolt(0, 0, 0, 0.006), LockX, b1 - 0.028, y1 + 0.008));
+    }
+
+    // An operator on either rail: a motor against the wall, geared down inside to
+    // the sheave, and the chain over that.
+    buildOperators() {
+      this.operators = both((way) => {
+        const body = new Part(this.root).at(way * SheaveX, SheaveY);
+        body.put(GrayPaint, box(-way * (SheaveX - Rail[1] + 0.02), -0.11, 0.0665, way * 0.03, 0.11, 0.0715, 0.001));
+        for (const y of [-0.09, 0.09]) body.put(Zinc, at(bolt(0, 0, 0, 0.009), -way * (SheaveX - Rail[1] - 0.012), y, 0.0715));
+        body.put(MotorPaint, disc(0.094, 0.011, 0.058, { bevel: 0.006, segments: 48 }), box(-0.045, 0.085, 0.014, 0.045, 0.135, 0.056, 0.002));
+        for (let k = 0; k < 18; ++k) body.put(MotorPaint, box(0.092, -0.002, 0.016, 0.099, 0.002, 0.053, 0).turnZ((2 * PI * k) / 18 + 0.17));
+        body.put(Casting, disc(0.05, 0.056, 0.0675), disc(0.012, 0.066, 0.1));
+        const wheel = new Part(body).put(Casting, sheave(SheaveR, Z.chain)).put(Zinc, bolt(0, 0, Z.chain + 0.011, 0.009));
+        const over = new Part(body).put(ChainSteel, wrap(SheaveR, Z.chain));
+        const inner = new Run(this.root, way * InnerX, Z.chain), outer = new Run(this.root, way * OuterX, Z.chain);
+        return { way, wheel, over, inner, outer };
+      });
+      // The encoder's little wheel, under the left operator, against the chain's
+      // outer side, where neither section comes by.
+      const ex = -OuterX + 0.0265, ey = SheaveY - 0.2, holder = new Part(this.root);
+      holder.put(GrayPaint, box(ex - 0.02, ey - 0.03, 0.0665, ex + 0.03, SheaveY - 0.1, 0.0715, 0.001));
+      holder.put(Insulator, discAt(ex, ey, 0.0185, 0.0715, 0.08));
+      this.encoder = new Part(this.root).put(Nylon, disc(0.0205, 0.081, 0.095, { segments: 24 })).put(DialInk, box(0.004, -0.0015, 0.095, 0.018, 0.0015, 0.0956, 0.0002));
+      this.encoderAt = [ex, ey];
+    }
+
+    // The interlock, on the right rail. Seen edge-on its arm stands on a pivot
+    // below, with the ratchet's teeth toward the car, under the hook, and the
+    // roller above. At the top its contact; below, the one the bar itself makes.
+    buildInterlock() {
+      const still = new Part(this.root), x0 = LockX - 0.042, x1 = LockX + 0.042;
+      still.put(Galvanized, box(x0, PivotY - 0.16, 0.0095, x1, RollerY + 0.24, 0.0135));
+      still.put(Galvanized, box(x0, PivotY - 0.16, 0.0095, x0 + 0.003, RollerY + 0.06, 0.05), box(LockX - 0.02, PivotY - 0.018, 0.0135, LockX - 0.0165, PivotY + 0.018, 0.05), box(LockX + 0.0165, PivotY - 0.018, 0.0135, LockX + 0.02, PivotY + 0.018, 0.05));
+      still.put(Bright, sideDisc(PivotY, Z.pivot, 0.005, LockX - 0.023, LockX + 0.023));
+      // The lock contact's box over the arm's head, open on the side.
+      const box0 = RollerY + 0.06, box1 = RollerY + 0.22;
+      still.put(DoorGray, box(x0, box0, 0.0135, x1, box1, 0.02), box(x0, box1 - 0.003, 0.0135, x1, box1, 0.087), box(x0, box0, 0.0135, x0 + 0.003, box1, 0.087), box(x0, box0, 0.084, x1, box1, 0.087));
+      // Its fixed contacts, in front of the arm's head, on springs: they follow
+      // the bridge back as the arm is pushed, until they are out as far as they go.
+      const head = (this.bridgeAt = 0.343);
+      still.put(Insulator, box(LockX - 0.022, PivotY + head - 0.014, 0.0715, LockX + 0.022, PivotY + head + 0.014, 0.084));
+      this.fingers = new Part(this.root);
+      for (const x of [-0.01, 0.01]) {
+        this.fingers.put(this.lamps.doorLock || this.lampFor('doorLock', Lit.Green), box(LockX + x - 0.004, PivotY + head - 0.0065, 0.066, LockX + x + 0.004, PivotY + head + 0.0065, 0.0695, 0.0004));
+        this.fingers.put(Brass, disc(0.0022, 0.0695, 0.0845, { segments: 10 }).move(LockX + x, PivotY + head, 0));
+      }
+
+      const arm = (this.arm = new Part(this.root)), half = 0.006;
+      const u = (y, z) => [y, z - Z.pivot];
+      // The arm, from its pivot up past the ratchet to the contact's box. Its head
+      // leans toward the car, and with it thrown stays clear of the plate behind.
+      arm.put(GrayCast, sidePlate([[-0.016, -0.011], [0.016, -0.011], [0.19, 0.002], [0.36, 0.017], [0.36, 0.027], [0.2, 0.014], [0.08, 0.01], [0.016, 0.012], [-0.016, 0.011]], LockX - half, LockX + half));
+      arm.put(GrayCast, sideDisc(0, 0, 0.0145, LockX - 0.013, LockX + 0.013));
+      // Its teeth: flat on top, sloped away below. The lower are nearer the pivot
+      // and swing less, so their tips lean, to stand in one line, clear of the
+      // hook, with the arm thrown.
+      const teeth = BiParting.Teeth.map((t) => 0.1425 - t), tip = (y) => u(0, 0.0528)[1] + y * (BiParting.Throw / RollerArm), root = tip(teeth[3]) - 0.0095, drop = teeth[0] - teeth[1];
+      arm.put(Bright, sidePlate([...teeth.flatMap((y) => [[y, root], [y, tip(y)], [y - 0.0035, tip(y - 0.0035)]]), [teeth[3] - drop, root], [teeth[3] - drop, 0.006], [teeth[0] + 0.004, 0.006], [teeth[0] + 0.004, root]], LockX - 0.0105, LockX + 0.0105, { bevel: 0.0003 }));
+      for (const y of [teeth[0] - 0.01, teeth[3] - 0.006]) arm.put(Zinc, sideDisc(y, root - 0.008, 0.0045, LockX - 0.014, LockX + 0.014, { segments: 6 }));
+      // The roller, on an arm of its own that is set by a toothed joint.
+      const hub = [0.19, 0.011], out = Z.roller - Z.pivot, up = Math.sqrt(RollerArm * RollerArm - out * out);
+      arm.put(Zinc, sideHull([[...hub, 0.015], [up, out, 0.013]], LockX + 0.007, LockX + 0.013), sideDisc(...hub, 0.0145, LockX + 0.013, LockX + 0.019, { segments: 20 }), sideDisc(...hub, 0.006, LockX - 0.01, LockX + 0.026, { segments: 6 }));
+      arm.put(Zinc, sideDisc(up, out, 0.0065, LockX - 0.016, LockX + 0.02));
+      arm.put(Rubber, sideDisc(up, out, RollerR, LockX - 0.014, LockX + 0.005, { bore: 0.012, bevel: 0.002 }));
+      arm.put(Brass, sideDisc(up, out, 0.0125, LockX - 0.0145, LockX + 0.0055));
+      // The bridge that makes the contact as the arm comes home.
+      arm.put(Brass, box(LockX - 0.016, head - 0.006, 0.0255, LockX + 0.016, head + 0.006, 0.03));
+      // The eye the unlocking chain is hooked to, and the spring that pushes the
+      // arm home, from the plate.
+      arm.put(Zinc, sideDisc(0.3, 0.0165, 0.0032, LockX - 0.009, LockX + 0.027));
+      this.armSpring = new Part(this.root).put(Bright, Shapes.coil(0.0068, 0.0009, 0.018, 4).map(([a, b, c]) => [a, c / 0.018, -b]));
+
+      // The door's own contact, which the bar leans on with the door shut, and
+      // the plug rod that keeps it open once the door has gone down.
+      const c0 = Hm - 0.3;
+      still.put(DoorGray, box(x0 - 0.001, c0, 0.0135, x0 + 0.032, c0 + 0.085, 0.045, 0.002));
+      still.put(this.lampFor('doorClosed', Lit.Green), box(x0 + 0.008, c0 + 0.055, 0.045, x0 + 0.024, c0 + 0.07, 0.0475, 0.0005));
+      this.closeArm = new Part(this.root).put(Plated, sidePlate([[-0.008, -0.006], [0.07, -0.002], [0.088, 0.016], [0.1, 0.018], [0.1, 0.008], [0.086, -0.008], [0, -0.012]], x0 + 0.01, x0 + 0.018)).put(Zinc, sideDisc(0, -0.003, 0.0055, x0 + 0.007, x0 + 0.021));
+      this.closeArmAt = [Hm - 0.235, 0.0505];
+    }
+
+    // The car's platform and what stands on it: the cab and the gate's rails.
+    buildCar() {
+      this.car = new Part(this.root);
+      this.cab = new FreightCab(this.car, Platform);
+    }
+
+    // The gate, its counterweight and operator, the rails they run on, and what
+    // stands over the car to hold them.
+    buildGate() {
+      const still = (this.gateFrame = new Part(this.car)), [z0, z1] = Z.gate, g0 = 1.222, g1 = 1.268;
+      for (const way of [-1, 1]) {
+        still.put(RailSteel, across(way, g1 - 0.004, 0, z0 - 0.01, g1, GateTop, z1 + 0.01, 0.0008), across(way, g0, 0, z0 - 0.01, g1, GateTop, z0 - 0.006, 0.0008), across(way, g0, 0, z1 + 0.006, g1, GateTop, z1 + 0.01, 0.0008));
+        // Braced to the spreader, and back to the roof.
+        still.put(GrayPaint, plate([[way * 1.245, GateTop - 0.75], [way * 1.245, GateTop - 0.69], [way * 0.66, GateTop - 0.02], [way * 0.6, GateTop - 0.02]], z1 + 0.011, z1 + 0.016));
+        still.put(GrayPaint, tube([[way * 1.245, 3.5, z1 + 0.014], [way * 1.2, FreightCab.Roof, 1.25]], 0.011, 10));
+        // The light curtain, a strip up either side before the gate.
+        still.put(Insulator, across(way, H + 0.002, 0.02, Platform + 0.004, H + 0.018, Hd - 0.02, Platform + 0.026, 0.002));
+      }
+      for (const way of [-1, 1]) still.put(this.lamps.curtain || this.lampFor('curtain', Lit.Green), across(way, H + 0.0012, Hd - 0.06, Platform + 0.011, H + 0.004, Hd - 0.045, Platform + 0.019, 0.0003));
+      still.put(GrayPaint, box(-g1, GateTop, z0 - 0.012, g1, GateTop + 0.05, z1 + 0.012, 0.0015));
+      // The controller of the car's doors, and the buzzer and its lamp.
+      still.put(Galvanized, box(-0.22, GateSheaveY - 0.32, 0.25, 0.22, GateSheaveY + 0.02, 0.36, 0.003), box(-0.2, GateSheaveY + 0.02, 0.235, -0.17, GateTop + 0.03, 0.241), box(0.17, GateSheaveY + 0.02, 0.235, 0.2, GateTop + 0.03, 0.241));
+      still.put(GrayPaint, box(-0.213, GateSheaveY - 0.313, 0.36, 0.213, GateSheaveY + 0.013, 0.3635, 0.001));
+      still.put(Insulator, at(disc(0.03, 0.25, 0.3), 0.42, GateSheaveY - 0.06), box(0.36, GateSheaveY - 0.1, 0.236, 0.56, GateTop + 0.02, 0.25));
+      still.put(this.lampFor('buzzer', Lit.Amber), at(disc(0.026, 0.25, 0.305, { bevel: 0.012 }), 0.51, GateSheaveY - 0.06));
+
+      // The gate: a frame of channels, its stiffeners, and wire mesh.
+      const gate = (this.gate = new Part(this.car)), f = GateFoot, t = F.GateHeight + f, mid = (z0 + z1) / 2;
+      for (const way of [-1, 1]) gate.put(GateGray, across(way, GateX - 0.05, f, z0, GateX - 0.008, t, z1, 0.001));
+      for (const [a, b] of [[f, f + 0.09], [t - 0.07, t]]) gate.put(GateGray, box(-GateX + 0.05, a, z0, GateX - 0.05, b, z1, 0.001));
+      for (const x of [-24 * In, 0, 24 * In]) gate.put(GateGray, box(x - 0.019, f + 0.09, mid - 0.013, x + 0.019, t - 0.07, mid + 0.013, 0.001));
+      for (const way of [-1, 1]) for (const y of [f + 0.12, t - 0.12]) gate.put(Casting, across(way, GateX - 0.008, y - 0.045, mid - 0.016, g1 - 0.007, y + 0.045, mid + 0.016, 0.002));
+      gate.put(Rubber, box(-GateX + 0.05, f - 0.004, mid - 0.012, GateX - 0.05, f + 0.001, mid + 0.012));
+      // The lugs its chains pull it up by.
+      const [near, far] = Z.gateChain;
+      gate.put(Zinc, box(-GateX - 0.008, t - 0.03, near - 0.003, -GateX + 0.03, t + 0.012, near + 0.003), box(GateX - 0.03, t - 0.03, far - 0.003, GateX + 0.008, t + 0.012, far + 0.003));
+      const mesh = new Part(gate);
+      mesh.airy = true;
+      mesh.put(Mesh, plate(rect(-GateX + 0.05, f + 0.09, GateX - 0.05, t - 0.07), mid - 0.0014, mid + 0.0014, { bevel: 0 }));
+
+      // The operator over the counterweight, two sheaves on its shaft: one for the
+      // chain down to this side of the gate, and one for the long chain across to
+      // a wheel on the other rail.
+      const body = new Part(this.car).at(Weight.x + GateSheaveR, GateSheaveY);
+      body.put(GrayPaint, box(-0.05, -0.1, 0.2165, 0.075, 0.11, 0.2225, 0.001));
+      body.put(MotorPaint, disc(0.078, 0.235, 0.4, { bevel: 0.008, segments: 40 }), box(-0.04, 0.07, 0.27, 0.04, 0.115, 0.36, 0.002));
+      for (let k = 0; k < 16; ++k) body.put(MotorPaint, box(0.077, -0.002, 0.25, 0.084, 0.002, 0.365, 0).turnZ((2 * PI * k) / 16));
+      body.put(Casting, disc(0.045, 0.2225, 0.236), disc(0.011, 0.166, 0.224));
+      this.gateWheel = new Part(body).put(Casting, sheave(GateSheaveR, near), sheave(GateSheaveR, far)).put(Zinc, at(disc(0.016, 0.163, 0.17, { segments: 6 }), 0, 0));
+      this.gateOver = new Part(body).put(ChainSteel, wrap(GateSheaveR, near), quarter(GateSheaveR, far, 1));
+      const idler = new Part(this.car).at(GateX - GateSheaveR, GateSheaveY);
+      idler.put(GrayPaint, box(-0.03, -0.045, 0.2165, 0.1, 0.045, 0.2225, 0.001));
+      idler.put(Casting, disc(0.011, 0.184, 0.224));
+      idler.put(Insulator, disc(0.024, 0.2225, 0.262));  // its encoder
+      this.idlerWheel = new Part(idler).put(Casting, sheave(GateSheaveR, far));
+      this.idlerOver = new Part(idler).put(ChainSteel, quarter(GateSheaveR, far, 0));
+      // The long chain's run across the top, between its two wheels.
+      const n = Math.ceil((GateX - GateSheaveR - Weight.x - GateSheaveR) / Unit);
+      this.longRun = new Part(this.car).put(ChainSteel, new Shape().add(...Array.from({ length: 2 * (n + 1) }, (_, k) => link(k))).turnZ(-PI / 2));
+      this.longAt = [Weight.x + GateSheaveR - Unit, GateSheaveY + GateSheaveR, far];
+      this.runs = { short: new Run(this.car, -GateX, near), long: new Run(this.car, GateX, far), near: new Run(this.car, Weight.x, near), far: new Run(this.car, Weight.x, far) };
+
+      // The counterweight, outside the rail, and the switch its cam works, which is
+      // the gate's contact.
+      const w = Weight, weight = (this.weight = new Part(this.car));
+      weight.put(BarPaint, box(w.x - 0.055, w.top - w.high, 0.14, w.x + 0.085, w.top, 0.236, 0.003));
+      weight.put(Zinc, box(w.x - 0.015, w.top, 0.172, w.x + 0.015, w.top + 0.035, 0.204, 0.001));
+      for (const y of [w.top - 0.1, w.top - w.high + 0.1]) weight.put(Casting, box(w.x + 0.085, y - 0.04, 0.17, w.x + 0.1, y + 0.04, 0.204));
+      weight.put(Zinc, sidePlate([[w.top - 0.03, 0.236], [w.top - 0.05, 0.249], [w.top - 0.12, 0.249], [w.top - 0.16, 0.236]], w.x - 0.02, w.x + 0.02));
+      const sy = w.top - 0.085;
+      still.put(GrayPaint, box(-g1 - 0.14, sy - 0.05, 0.282, -g1 + 0.01, sy + 0.05, 0.287), box(-g1, sy - 0.05, z1 + 0.01, -g1 + 0.005, sy + 0.05, 0.287));
+      still.put(Insulator, box(w.x - 0.03, sy - 0.035, 0.2705, w.x + 0.03, sy + 0.045, 0.282, 0.002));
+      still.put(this.lampFor('gateSwitch', Lit.Green), box(w.x - 0.012, sy + 0.022, 0.2675, w.x + 0.012, sy + 0.036, 0.2705, 0.0005));
+      this.gateLever = new Part(this.car).put(Zinc, sidePlate([[0.004, 0.0015], [-0.055, 0.0015], [-0.055, -0.0015], [0.004, -0.0015]], -0.005, 0.005, { bevel: 0.0003 })).put(Nylon, sideDisc(-0.055, 0, 0.0075, -0.007, 0.007));
+      this.gateLeverAt = [w.x, sy + 0.03, 0.266];
+    }
+
+    // The retiring cam, outside the right rail: its face on two links, and the
+    // motor that lifts it by a rod.
+    buildCam() {
+      const still = new Part(this.car), x0 = 1.268, half = 0.02, C = RetiringCam;
+      // The big bent bracket that holds it, off the gate's rail.
+      still.put(Galvanized, box(x0, RollerY - 0.24, CamBack + 0.012, LockX + 0.045, RollerY + 0.24, CamBack + 0.016), box(x0, RollerY - 0.24, Z.gate[1] + 0.01, x0 + 0.004, RollerY + 0.24, CamBack + 0.016));
+      still.put(GrayPaint, box(LockX - half, RollerY - 0.21, CamBack - 0.012, LockX - half + 0.004, RollerY + 0.2, CamBack + 0.012), box(LockX + half - 0.004, RollerY - 0.21, CamBack - 0.012, LockX + half, RollerY + 0.2, CamBack + 0.012));
+      const rest = CamBack - 0.0125 - (CamPin + C.Out + 0.004);
+      still.put(Rubber, disc(0.012, 0, max(0.006, rest)).move(LockX, RollerY - 0.04, CamPin + C.Out + 0.004));
+
+      const face = (this.camFace = new Part(this.car)), flat = C.Flat, end = flat + C.End;
+      const line = (d) => [[-end, CamFace + C.Slant + d], [-flat, CamFace + d], [flat, CamFace + d], [end, CamFace + C.Slant + d]];
+      face.put(SillSteel, sidePlate([...line(0).map(([y, z]) => [RollerY + y, z]), ...line(0.008).reverse().map(([y, z]) => [RollerY + y, z])], LockX - 0.025, LockX + 0.025, { bevel: 0.001 }));
+      face.put(GrayPaint, box(LockX - half + 0.005, RollerY - 0.2, CamFace + 0.008, LockX - half + 0.009, RollerY + 0.23, CamPin + 0.01), box(LockX + half - 0.009, RollerY - 0.2, CamFace + 0.008, LockX + half - 0.005, RollerY + 0.23, CamPin + 0.01));
+      this.camPins = [-0.16, 0.14];
+      this.camLinks = this.camPins.map(() => new Part(this.car).put(Zinc, sideHull([[0, 0, 0.0095], [0, -C.Link, 0.0095]], LockX - 0.008, LockX + 0.008)).put(Bright, sideDisc(0, 0, 0.005, LockX - half - 0.003, LockX + half + 0.003), sideDisc(0, -C.Link, 0.005, LockX - half + 0.002, LockX + half - 0.002)));
+
+      // The motor, its belt to the big wheel, and the crank on that.
+      const { y, z } = CamCrank;
+      still.put(GrayPaint, box(x0, y - 0.1, 0.216, x0 + 0.005, y + 0.25, z + 0.07), box(x0, y + 0.1, z - 0.06, x0 + 0.19, y + 0.106, z + 0.07), box(x0 + 0.06, y - 0.06, z - 0.05, x0 + 0.065, y + 0.1, z + 0.05));
+      still.put(MotorPaint, sideDisc(y + 0.19, z, 0.08, x0 + 0.045, x0 + 0.19, { bevel: 0.008, segments: 40 }), box(x0 + 0.07, y + 0.255, z - 0.045, x0 + 0.17, y + 0.315, z + 0.045, 0.002));
+      still.put(Zinc, sideDisc(y + 0.19, z, 0.02, x0 + 0.015, x0 + 0.035), sideDisc(y, z, 0.008, x0 + 0.005, LockX + 0.002));
+      still.put(Rubber, sidePlate(hull([[y + 0.19, z, 0.0235], [y, z, 0.0885]], 56), x0 + 0.02, x0 + 0.03, { holes: [hull([[y + 0.19, z, 0.0195], [y, z, 0.0845]], 56)] }));
+      const spokes = Array.from({ length: 4 }, (_, k) => circle(0.05 * cos((PI * k) / 2), 0.05 * sin((PI * k) / 2), 0.019));
+      this.crank = new Part(this.car).put(Casting, sidePlate(circle(0, 0, 0.084, 48), x0 + 0.018, x0 + 0.032, { holes: spokes })).put(Zinc, sideHull([[0, 0, 0.016], [-C.Lift, 0, 0.012]], LockX - 0.012, LockX - 0.004), sideDisc(-C.Lift, 0, 0.0055, LockX - 0.014, LockX + 0.01));
+      this.rod = new Part(this.car).put(Bright, box(-0.004, 0, -0.004, 0.004, 1, 0.004, 0.0005));
+      this.rodFoot = [RollerY + 0.215, CamPin];
+      face.put(Bright, sideDisc(...this.rodFoot, 0.006, LockX - 0.014, LockX + 0.014));
+    }
+
+    // What may stand in the doorway: a loaded pallet, or a force gauge on a post
+    // under the gate. And an arrow for each hand on the doors.
+    buildDoorway() {
+      const pallet = (this.pallet = new Part(this.root)), h = FreightMechanism.Heights.hand;
+      for (const x of [-0.5, -0.045, 0.41]) pallet.put(Wood, box(x, 0.016, -0.6, x + 0.09, 0.106, 0.6, 0.002));
+      for (let k = 0; k < 7; ++k) { const z = -0.6 + 0.1833 * k; pallet.put(Wood, box(-0.5, 0.106, z, 0.5, 0.122, z + 0.1, 0.0015)); }
+      for (const z of [-0.6, -0.05, 0.5]) pallet.put(Wood, box(-0.5, 0, z, 0.5, 0.016, z + 0.1, 0.0015));
+      const tall = (h - 0.122) / 3;
+      for (let k = 0; k < 3; ++k)
+        for (let i = 0; i < 2; ++i) for (let j = 0; j < 3; ++j) {
+          const y = 0.122 + k * tall, x = -0.49 + 0.492 * i, z = -0.59 + 0.395 * j;
+          pallet.put(Carton, box(x, y, z, x + 0.486, y + tall - 0.002, z + 0.39, 0.005));
+          pallet.put(Wood, box(x + 0.215, y + 0.01, z - 0.0006, x + 0.27, y + tall - 0.001, z + 0.3906, 0.0002));
+        }
+
+      const gauge = (this.gauge = new Part(this.car)), top = FreightMechanism.Heights.gauge + GateFoot, z = (Z.gate[0] + Z.gate[1]) / 2, x = 0.3;
+      gauge.put(GrayPaint, box(x - 0.16, 0, z - 0.14, x + 0.16, 0.012, z + 0.14), at(disc(0.019, 0.012, top - 0.2).alongY(), x, 0, z));
+      gauge.put(GrayPaint, plate(roundRect(x - 0.075, top - 0.2, x + 0.075, top - 0.04, 0.02), z - 0.03, z + 0.03, { bevel: 0.004 }));
+      gauge.put(Bright, at(disc(0.009, top - 0.04, top - 0.012).alongY(), x, 0, z));
+      gauge.put(Rubber, at(disc(0.032, top - 0.014, top).alongY(), x, 0, z));
+      const dial = [x, top - 0.12], face = z + 0.03, angle = (newtons) => PI * 1.25 - 1.5 * PI * clamp(newtons / 1000, 0, 1);
+      gauge.put(DialFace, discAt(...dial, 0.058, face - 0.001, face + 0.0015, { segments: 48 }));
+      gauge.put(Bright, discAt(...dial, 0.063, face - 0.001, face + 0.005, { bore: 0.0575, segments: 48 }));
+      for (let k = 0; k <= 20; ++k) gauge.put(DialInk, at(plate(rect(k % 5 ? 0.048 : 0.042, -0.0006, 0.053, 0.0006), face + 0.0014, face + 0.0019, { bevel: 0.0001 }).turnZ(angle(50 * k)), ...dial));
+      this.needle = new Part(gauge).put(StopRed, plate([[-0.012, -0.0018], [0.046, -0.0004], [0.046, 0.0004], [-0.012, 0.0018]], face + 0.0022, face + 0.0032, { bevel: 0.0001 }), disc(0.005, face + 0.002, face + 0.0045));
+      this.dial = [dial, angle];
+
+      const arrow = (parent, color) => new Part(parent).put({ color, rough: 0.4, glow: 0.55 }, plate([[0, -0.02], [0.17, -0.02], [0.17, -0.05], [0.26, 0], [0.17, 0.05], [0.17, 0.02], [0, 0.02]], -0.008, 0.008, { bevel: 0.002 }));
+      this.pullUp = arrow(this.root, Lit.Red);
+      this.pullDown = arrow(this.root, Lit.Red);
+      this.pushUp = arrow(this.car, Lit.Amber);
+    }
+
+    // Everything where the mechanism has it.
+    pose(doors, { walls = true, eye = [0, 1.5, 7], phantom = false, cab = true } = {}) {
+      const m = doors.mechanism, c = doors.control, { landing: l, gate: g, cam } = m;
+      this.walls.visible = walls;
+      const phase = (v) => ((v % Unit) + Unit) % Unit;
+
+      // The sections, their latches, and the chains over the operators.
+      this.upper.at(0, l.up);
+      this.lower.at(0, -l.down);
+      const loose = clamp(l.apart / 0.012, 0, 1);
+      this.latches.forEach((part, k) => part.at((k ? 1 : -1) * this.latchAt[0], this.latchAt[1], this.latchAt[2], (k ? 1 : -1) * 0.16 * loose));
+      for (const { way, wheel, over, inner, outer } of this.operators) {
+        wheel.at(0, 0, 0, (-way * l.chain) / SheaveR);
+        // The chain goes over from inside to outside as the door opens.
+        over.at(0, 0, 0, way > 0 ? -phase(l.chain) / SheaveR : phase(l.chain) / SheaveR);
+        inner.set(LatchY + l.up, SheaveY);
+        outer.set(RodTop - l.down, SheaveY);
+      }
+      this.encoder.at(...this.encoderAt, 0, l.chain / 0.0205);
+
+      // The interlock.
+      const lean = -asin(clamp(l.arm / RollerArm, -0.1, 0.3));
+      tilt(this.arm, 0, PivotY, Z.pivot, lean);
+      const on = (y, z) => [PivotY + y * cos(lean) - z * sin(lean), Z.pivot + y * sin(lean) + z * cos(lean)];
+      span(this.armSpring, LockX, [PivotY + 0.105, 0.0135], on(0.105, -0.0045));
+      this.fingers.at(0, 0, on(this.bridgeAt, 0.03)[1] < 0.066 ? -min(0.066 - on(this.bridgeAt, 0.03)[1], (BiParting.ContactAt * this.bridgeAt) / RollerArm) : 0);
+      const shut = clamp(1 - l.down / BiParting.ClosedAt, 0, 1);
+      tilt(this.closeArm, 0, ...this.closeArmAt, 0.16 - 0.1 * shut);
+      tilt(this.keyDoor, LockX + 0.07, 1.5, -0.3, 0);
+      if (m.key) this.keyDoor.local = [cos(1.9), 0, sin(1.9), 0, 0, 1, 0, 0, -sin(1.9), 0, cos(1.9), 0, LockX + 0.07, 1.5, -0.3, 1];
+      span(this.keyChain, LockX + 0.024, this.keyHole, on(0.3, 0.0165));
+
+      // The car, with its gate, counterweight and chains.
+      this.car.at(0, m.z);
+      const up = g.up + GateFoot, down = g.weight;
+      this.gate.at(0, g.up);
+      this.weight.at(0, -down);
+      this.gateWheel.at(0, 0, 0, g.chain / GateSheaveR);
+      this.gateOver.at(0, 0, 0, phase(g.chain) / GateSheaveR);
+      this.idlerWheel.at(0, 0, 0, g.chain / GateSheaveR);
+      this.idlerOver.at(0, 0, 0, phase(g.chain) / GateSheaveR);
+      const [lx, ly, lz] = this.longAt;
+      this.longRun.at(lx - phase(g.chain) + Unit, ly, lz);
+      const lug = F.GateHeight + up, over = Weight.top + 0.03 - down;
+      this.runs.short.set(lug, GateSheaveY);
+      this.runs.long.set(lug, GateSheaveY);
+      this.runs.near.set(over, GateSheaveY);
+      this.runs.far.set(over, GateSheaveY);
+      // The counterweight's cam lets the switch's lever out within 2 in. of the top.
+      tilt(this.gateLever, ...this.gateLeverAt, clamp((down - 0.02) / 0.03, 0, 1) * 0.16 - 0.16);
+
+      // The retiring cam, and the crank and rod that lift it.
+      this.camFace.at(0, cam.rise, cam.back);
+      this.camLinks.forEach((part, k) => tilt(part, 0, RollerY + this.camPins[k] - RetiringCam.Link * sin(RetiringCam.Dropped), CamBack, cam.angle));
+      const turn = acos(clamp(1 - cam.rise / RetiringCam.Lift, -1, 1));
+      tilt(this.crank, 0, CamCrank.y, CamCrank.z, turn);
+      const r = RetiringCam.Lift;
+      span(this.rod, LockX, [this.rodFoot[0] + cam.rise, this.rodFoot[1] + cam.back], [CamCrank.y - r * cos(turn), CamCrank.z - r * sin(turn)]);
+      this.cab.pose(eye, { cab, phantom }, c);
+
+      // The lamps and contacts.
+      const show = (name, on, glow = 0.85) => { this.lamps[name].glow = on ? glow : 0; };
+      const contact = (name, made) => Object.assign(this.lamps[name], { color: made ? Lit.Green : Lit.Red, glow: 0.8 });
+      contact('doorLock', m.doorLock);
+      contact('doorClosed', m.doorClosed);
+      contact('gateSwitch', m.gateSwitch);
+      contact('curtain', !(m.obstructionIn && c.settings.lightCurtain));
+      show('buzzer', c.buzzer && (c.settings.constant || Math.floor(m.time * 2.5) % 2 === 0));
+      show('hallOpen', c.request === 'open' && c.state !== 'off');
+      show('hallClose', c.state === 'closing');
+
+      // The doorway.
+      this.pallet.visible = m.obstruction === 'hand';
+      this.pallet.at(0, m.obstructionIn ? 0 : m.z, m.obstructionIn ? 0.08 : 1.25);
+      this.gauge.visible = m.obstruction === 'gauge';
+      this.gauge.at(0, 0, m.obstructionIn ? 0 : 0.34);
+      this.needle.at(...this.dial[0], 0, this.dial[1](doors.sim.needle));
+      this.pullUp.visible = this.pullDown.visible = m.pry;
+      this.pullUp.at(-0.5, Hm + l.up + 0.06, 0.13, PI / 2);
+      this.pullDown.at(-0.5, Hm - l.down - 0.06, 0.13, -PI / 2);
+      this.pushUp.visible = m.push;
+      this.pushUp.at(-0.4, g.up + 0.12, 0.25, PI / 2);
+    }
+
+    // The parts' names and where each stands.
+    labels(doors, { close, landing, above, walls, aside, cab, phantom }) {
+      const m = doors.mechanism, { landing: l, gate: g } = m, z = m.z, out = [];
+      const add = (text, x, y, depth, tone) => out.push({ text, at: [x, y, depth], tone });
+      const made = (name, on) => [`${name}: ${on ? 'made' : 'open'}`, on ? 'made' : 'open'];
+      if (landing && walls) {
+        if (l.up < T - 0.25) add('upper section', -0.6, Hm + l.up + 0.55, Z.sheet[0]);
+        if (l.down < T - 0.2) add('lower section', 0.5, max(0.1, Hm - l.down - 0.5), Z.sheet[0]);
+        add('trucking sill', -0.9, Hm - l.down - 0.02, Z.sill[0]);
+        add('rubber astragal', 0.55, Hm + l.up + 0.004, 0.012);
+        if (l.up < T - 0.35) add('wire-glass window', 0.78, 1.64 + l.up, Z.sheet[0]);
+        add('entrance frame', H + 0.06, 2, -0.276);
+        add('open, close and stop buttons', -(H + 0.32), 1.3, -0.27);
+        add('key box of the unlocking device', LockX, 1.5, -0.3);
+        if (this.jambs) { const [x, y, depth] = this.jambs[aside < 0 ? 1 : 0]; add('braille plate', x, y, depth); }
+        return out;
+      }
+      const fold = m.cam.back;
+      if (close) {
+        add('chain from the upper section', InnerX, min(SheaveY - 0.15, 1.95 + 0.4 * l.up), Z.chain);
+        add('chain to the lower section', OuterX, 2.42, Z.chain);
+        add('chain rod', OuterX, RodTop - l.down - 0.3, Z.chain);
+        add('latch', this.latchAt[0], Hm + l.up + 0.03, Z.latch[1]);
+        add('hanger bar', 1.1, (Bar[0] + Bar[1]) / 2 - l.down, Z.bar[1]);
+        add('ratchet hook', LockX, HookY - l.down + 0.012, 0.09);
+        add('guide rail', Rail[1], 0.9, Z.rail[1]);
+        add('guide shoe', Wide + 0.02, Hm + l.up + 0.18, 0.06);
+        add('locking arm', LockX, PivotY + 0.06, 0.045);
+        add('ratchet', LockX, HookY - 0.03, 0.062);
+        add('roller', LockX, RollerY, Z.roller + 0.02 - l.arm);
+        add(...made('lock contact', m.doorLock).slice(0, 1), LockX + 0.01, PivotY + this.bridgeAt, 0.068, m.doorLock ? 'made' : 'open');
+        add(made('door contact', m.doorClosed)[0], LockX - 0.03, Hm - 0.24, 0.047, m.doorClosed ? 'made' : 'open');
+        add(m.cam.lifted ? 'retiring cam, lifted' : 'retiring cam, dropped', LockX, RollerY + z + m.cam.rise - 0.2, CamFace + fold, 'car');
+        add('the cam’s links', LockX, RollerY + z + 0.16, CamBack - 0.03, 'car');
+        add('the cam’s rod', LockX, 2.1 + z, 0.2, 'car');
+        add('the cam’s motor', 1.4, CamCrank.y + 0.19 + z, CamCrank.z, 'car');
+        add('sill stop', Rail[1] + 0.03, Bar[0] - T - 0.03, 0.08);
+      } else {
+        add('upper section', -0.75, Hm + l.up + 0.9, Z.frame);
+        if (!cab || l.down < T / 2) add('lower section', -0.75, Hm - l.down - 0.75, Z.frame);
+        add('trucking sill', -0.3, Hm - l.down - 0.012, Z.sill[1]);
+        add('door operator', SheaveX, SheaveY, 0.1);
+        add('door operator', -SheaveX, SheaveY, 0.1);
+        add('interlock', LockX, RollerY + 0.13, 0.05);
+        add('retiring cam', LockX, RollerY + z - 0.25, CamFace + 0.02, 'car');
+        add('the cam’s motor', 1.4, CamCrank.y + 0.19 + z, CamCrank.z, 'car');
+        add('guide rail', Rail[1], 3.6, Z.rail[1]);
+        add('landing door’s controller', 1.77, 2.55, 0.1);
+      }
+      if (!close || above) {
+        add('gate', -0.35, g.up + 1.25 + z, 0.206, 'car');
+        add('gate’s counterweight', Weight.x, Weight.top - 0.5 - g.weight + z, 0.19, 'car');
+        add('gate operator', Weight.x + GateSheaveR, GateSheaveY + z, 0.3, 'car');
+        add('spreader', 0.8, GateTop + 0.03 + z, 0.19, 'car');
+        add('controller of the car’s doors', 0, GateSheaveY - 0.15 + z, 0.36, 'car');
+        add('buzzer', 0.42, GateSheaveY - 0.06 + z, 0.3, 'car');
+        if (cab) this.cab.labels(add, z, phantom);
+      }
+      if (close) add(made('gate contact', m.gateSwitch)[0], Weight.x, Weight.top - 0.06 + z, 0.27, m.gateSwitch ? 'made' : 'open');
+      if (!m.inZone) add('car too far off for its cam to unlock the door', LockX, RollerY + z + (z > 0 ? -0.3 : 0.3), CamFace + 0.03, 'open');
+      return out;
+    }
+
+    // Where to look for the interlock: with the cam before it, from the right.
+    get interlockView() { return [[LockX, RollerY - 0.06, 0.1], 1.4, 1.48, 0.04]; }
+  };
+
+  // A quarter of a sheave's chain, over its left side or its right.
+  function quarter(r, z, left) {
+    const s = new Shape(), count = 2 * Math.ceil(((PI / 2) * r) / Unit) + 2, from = left ? PI / 2 : 0;
+    for (let k = -1; k < count; ++k) s.add(link(abs(k % 2)).move(r, k % 2 ? -Pitch : 0).move(0, -Pitch / 2).turnZ(from + ((k + 0.5) * Pitch) / r));
+    return s.move(0, 0, z);
+  }
+})();
+</script>
+<script>
+'use strict';
+
+// What the panel shows and sets of the freight doors: as app.js has it for the
+// doors that slide across, each row with what it is called, what it shows, and
+// when it is a warning.
+const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Pounds }) => {
+  const m = () => doors.mechanism, c = () => doors.control, v = () => doors.sim.measures, on = () => doors.sim.power;
+  const inches = (x, decimals = 1) => `${number(Math.max(0, x) * Inches, decimals)} in.`;
+  const hertz = (d) => `${number(60 * Math.abs(d.speed), 1)} Hz, ${d.zone}`;
+  const pounds = (force) => `${number(Math.abs(force) * PoundsForce, 0)} lbf ${force >= 0 ? 'opening' : 'closing'}`;
+  const percent = (x) => (x < 0 ? '—' : `${number(100 * x, 0)} % of its way`);
+  const { BiParting } = Freight, { Most } = FreightSimulation;
+
+  const Lamps = [
+    ['CL', 'Both at their close limits', 'amber', () => on() && c().closeLimit],
+    ['OL', 'Both at their open limits', 'amber', () => on() && c().openLimit],
+    ['DC', 'Landing door’s contact', 'green', () => m().doorClosed],
+    ['DI', 'Interlock’s contact', 'green', () => m().doorLock],
+    ['GC', 'Gate contact', 'green', () => m().gateSwitch],
+    ['RC', 'Retiring cam, lifted', 'amber', () => m().cam.lifted],
+    ['BZ', 'Closing buzzer', 'amber', () => c().buzzer],
+    ['ZN', 'In the unlocking zone', 'blue', () => m().inZone],
+  ];
+
+  const Readings = {
+    operator: [
+      ['Landing door’s drive', () => hertz(c().door)],
+      ['Its two motors', () => pounds(m().landing.motor)],
+      ['Gate’s drive', () => hertz(c().gate)],
+      ['Its motor', () => pounds(m().gate.motor)],
+      ['Buzzer', () => (c().buzzer ? (c().gate.way < 0 || c().settings.constant ? 'sounding' : `sounding, ${number(Math.max(0, c().settings.warning - c().warned), 1)} s to go`) : 'silent')],
+    ],
+    interlock: [
+      ['Retiring cam', () => { const { rise } = m().cam, all = Freight.RetiringCam.Lift; return m().cam.lifted ? 'lifted, clear of the roller' : rise < 0.06 * all ? 'dropped' : `${number(rise * Inches, 2)} in. up`; }],
+      ['Roller pushed in', () => inches(m().landing.arm, 2)],
+      ['Ratchet', () => {
+        const l = m().landing, { Teeth, Depth } = BiParting;
+        if (l.caught >= 0) return `holding the hook, tooth ${l.caught + 1}`;
+        if (l.down > Teeth[Teeth.length - 1] + 0.01) return 'clear: the hook is below it';
+        return l.engaged ? `under the hook, ${number(Math.max(0, Depth - l.arm) * 0.57 * Inches, 2)} in. deep` : 'swung clear of the hook';
+      }],
+      ['Hook down to the next tooth', () => { const l = m().landing, next = BiParting.Teeth.find((t) => t >= l.down - 0.0005); return next === undefined ? '—' : inches(next - l.down, 2); }],
+    ],
+    doors: [
+      ['Upper section up', () => inches(m().landing.up)],
+      ['Lower section down', () => inches(m().landing.down)],
+      ['Landing door’s speed, each section', () => `${number(Math.abs(m().landing.downV) * Feet, 2)} ft/s`],
+      ['Gate up', () => inches(m().gate.up)],
+      ['Gate’s speed', () => `${number(Math.abs(m().gate.upV) * Feet, 2)} ft/s`],
+    ],
+    cycle: [
+      ['Opening time', () => measured(v().openTime, 1, 's')],
+      ['Landing door, when the gate started to open', () => percent(v().gateWaited), () => !c().settings.constant && v().gateWaited >= 0 && v().gateWaited < 2 / 3 - 0.005],
+      ['Closing time, to locked', () => measured(v().closeTime, 1, 's')],
+      ['Gate, when the landing door started to close', () => percent(v().doorWaited), () => !c().settings.constant && v().doorWaited >= 0 && v().doorWaited < 2 / 3 - 0.005],
+      ['Gate’s average closing speed', () => measured(v().gateSpeed, 2, 'ft/s', Feet), () => v().gateSpeed > Most.gate],
+      ['Each section’s average closing speed', () => measured(v().doorSpeed, 2, 'ft/s', Feet), () => v().doorSpeed > Most.door],
+    ],
+    doorway: [
+      ['Pressing on it', () => `${number(m().obstructionForce * PoundsForce, 0)} lbf`],
+      ['Gauge reads', () => (m().obstruction === 'gauge' ? `${number(doors.sim.needle * PoundsForce, 0)} lbf` : '—')],
+      ['Most on the gauge, last closing', () => (v().gaugeForce > 1 ? `${number(v().gaugeForce * PoundsForce, 0)} lbf` : '—')],
+    ],
+    car: [
+      ['Car floor', () => (Math.abs(m().z) < 0.0005 ? 'level' : `${number(Math.abs(m().z) * Inches, 1)} in. ${m().z > 0 ? 'above' : 'below'} the landing`), () => !m().inZone],
+      ['Retiring cam', () => (m().inZone ? 'reaches the interlock here' : 'can’t reach the interlock here'), () => !m().inZone],
+    ],
+  };
+
+  const share = (x) => `${number(x, 0)} % (${number(0.6 * x, 0)} Hz)`, times = (x) => `×${number(x, 2)}`;
+  const Adjustments = [
+    ['doorOpen', 'Landing door, opening speed', 'Q', share],
+    ['doorClose', 'Landing door, closing speed', 'W', share],
+    ['gateOpen', 'Gate, opening speed', '', share],
+    ['gateClose', 'Gate, closing speed', '', share],
+    ['low', 'Low speed, for the last of the way', '', share],
+    ['nudging', 'Gate, nudging speed', '', share],
+    ['torque', 'Closing torque limit', 'F', (x) => `${number(x, 0)} % of rated`],
+    ['warning', 'Buzzer before the gate closes', '', (x) => `${number(x, 1)} s`],
+    ['follow', 'Landing door open before the gate starts', '', (x) => `${number(x, 0)} %`],
+    ['weight', 'Landing door’s sections', 'M', () => `${number(m().landing.section * Pounds, 0)} lb each`],
+    ['balance', 'Lower section out of balance', '', (x) => (Math.abs(x) < 0.25 ? 'balanced' : `${number(Math.abs(x) * Pounds, 0)} lb ${x > 0 ? 'heavier' : 'lighter'}`)],
+    ['gateWeight', 'Gate', '', () => `${number(m().gate.mass * Pounds, 0)} lb`],
+    ['friction', 'Guide shoes’ friction', '', times],
+  ];
+
+  const Switches = {
+    doorway: [
+      ['Light curtain', 'E', () => c().settings.lightCurtain, (x) => doors.setLightCurtain(x)],
+      ['Close only while the button is held', '', () => c().settings.constant, (x) => doors.setBoard('constant', x)],
+      ['Landing door and gate move together', '', () => c().settings.together, (x) => doors.setBoard('together', x)],
+    ],
+    car: [['Operators’ power', 'P', on, (x) => doors.setPower(x)]],
+    faults: [
+      ['Guide rails bent in, halfway', 'X', () => m().settings.debris, (x) => doors.setFault('debris', x)],
+      ['A gummed-up locking arm', 'G', () => m().settings.stickyLock, (x) => doors.setFault('stickyLock', x)],
+    ],
+  };
+
+  const status = () => {
+    const s = c().state, { door, gate } = c();
+    if (!on()) return ['Operators off', 'bad'];
+    if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
+    if (s === 'opening') {
+      const back = c().reopening ? 'Reopening' : 'Opening';
+      return [!door.way ? 'Unlocking' : gate.way ? `${back}: gate` : `${back}: landing door`, 'busy'];
+    }
+    if (s === 'open') return [c().reopen ? 'Held open' : 'Open', 'busy'];
+    if (s === 'closing') return [!gate.way ? 'About to close' : door.way ? 'Closing: landing door' : c().nudging ? 'Nudging: gate' : 'Closing: gate', 'busy'];
+    if (s === 'stranded') return ['Open, the car away', 'bad'];
+    return [c().stuck === 'lock' ? 'Won’t unlock' : `Stalled: ${c().stuck}`, 'bad'];
+  };
+
+  return { Lamps, Readings, Adjustments, Switches, status };
+};
 </script>
 <script>
 'use strict';
@@ -6052,7 +7690,8 @@ class Camera {
   constructor() {
     this.aspect = 1;
     this.covered = 0;  // of its height
-    // The middle of the entrance, and how far it goes from there.
+    // The middle of the entrance, and how far it goes from there. What is
+    // looked at can be slid up and down and in depth as far as `tall` and `deep`.
     this.frame = { middle: [0, 1.42], wide: 1.62, high: 1.88 };
     this.now = { target: [0, 1.52, 0.05], turn: 0.5, rise: 0.13, distance: 7 };
     this.goal = this.copy(this.now);
@@ -6118,7 +7757,7 @@ class Camera {
     const { turn, rise } = this.now;
     const right = [Math.cos(turn), 0, -Math.sin(turn)];
     const up = [-Math.sin(rise) * Math.sin(turn), Math.cos(rise), -Math.sin(rise) * Math.cos(turn)];
-    const { middle, wide } = this.frame, limits = [[middle[0] - wide, middle[0] + wide], [-0.3, 3.1], [-1.2, 1.5]];
+    const { middle, wide, tall = [-0.3, 3.1], deep = [-1.2, 1.5] } = this.frame, limits = [[middle[0] - wide, middle[0] + wide], tall, deep];
     for (const v of [this.goal, this.now])
       v.target = v.target.map((t, i) => Math.min(limits[i][1], Math.max(limits[i][0], t - right[i] * dx - up[i] * dy)));
   }
@@ -6341,6 +7980,8 @@ class Frames {
     kept.set('operator', key);
   };
 
+  const freight = () => doors.sim === doors.freight, across = () => !freight();
+
   const canvas = $('scene'), overlay = $('labels');
   let renderer, scene, camera;
   // Each kind of doors, with either operator and interlock, has a scene of its
@@ -6349,10 +7990,11 @@ class Frames {
   const setScene = () => {
     const { entrance, interlock, operator } = doors.mechanism, name = `${entrance.key} ${interlock}`, was = scene;
     if (!scenes.has(name)) {
-      scenes.set(name, new Scene(entrance, interlock, operator));
+      scenes.set(name, freight() ? new FreightScene() : new Scene(entrance, interlock, operator));
       scenes.get(name).nameFloor('1', true);
     }
     scene = scenes.get(name);
+    renderer.room = scene.constructor.Room;
     return scene !== was;
   };
   try {
@@ -6489,18 +8131,24 @@ class Frames {
     ],
   };
   const Shortcuts = [
-    ['O', 'Open the doors, and keep them open'], ['C', 'Close the doors'], ['D', 'Cycle the doors: open, dwell, close'],
-    ['N', 'Nudge the doors closed, slowly, past the light curtain'], ['B', 'Put a hand, a force gauge or nothing in the doorway'],
-    ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing'], ['K', 'Hold to turn the hoistway door unlocking device'],
-    ['H', 'Hold to push the car door open from inside'], ['J', 'With GAL’s clutch, lift the zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
+    ['O', 'Open the doors, and keep them open'], ['C', 'Close the doors (held, where the freight doors are set to close only while it is)'], ['D', 'Cycle the doors: open, dwell, close'],
+    ['N', 'Nudge the doors closed, slowly, past the light curtain'], ['B', 'Put a hand (or, for the freight doors, a pallet), a force gauge or nothing in the doorway'],
+    ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing, or pull the freight door’s sections apart'], ['K', 'Hold to turn the hoistway door unlocking device'],
+    ['H', 'Hold to push the car door open from inside, or the gate up'], ['J', 'With GAL’s clutch, lift the zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
     ['P', 'Operator power on or off'], ['Q, W', 'Faster opening, closing (Shift: slower)'], ['F', 'More closing torque (Shift: less)'],
-    ['M', 'A heavier closer weight (Shift: lighter)'], ['X, G', 'Grit in the sill; a gummed-up beak, lock plate or keeper'],
-    ['Y', 'Next kind of doors: center opening, single slide, two-speed'], ['I', 'With the MOVFR, the other interlock: GAL’s, or the Westinghouse E5A (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
+    ['M', 'A heavier closer weight, or freight door (Shift: lighter)'], ['X, G', 'Grit in the sill, or bent guide rails; a gummed-up lock'],
+    ['Y', 'Next kind of doors: center opening, single slide, two-speed, freight'], ['I', 'With the MOVFR, the other interlock: GAL’s, or the Westinghouse E5A (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
     ['A', 'Part labels on or off'], ['V', 'See through the car door and the cab, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Hoistway wall shown or hidden'],
     ['S', 'Shadows on or off: off is easier on the graphics card'],
     ['1 to 5', 'Look from the car, straight on, the landing, edge-on, above'],
     ['+ −', 'Zoom in, out (or scroll, toward the pointer)'], ['0', 'The whole entrance again (or double-click)'], ['F1, ?', 'Show or hide these keys'],
   ];
+
+  // Each row with which doors it is for; the freight doors have a panel's worth
+  // of their own.
+  const Freights = FreightPanel(doors, { number, measured, Inches, Feet, PoundsForce, Pounds });
+  const rowsFor = (rows, others) => [...rows.map((row) => [across, row]), ...others.map((row) => [freight, row])];
+  const groupsFor = (groups, others) => Object.entries(groups).map(([where, rows]) => [where, rowsFor(rows, others[where])]);
 
   // Whatever the page shows of the doors, each written only when it changes.
   const live = [];
@@ -6520,31 +8168,42 @@ class Frames {
 
   for (const [name, label] of Commands) {
     const b = make('button', { type: 'button', textContent: label, onclick: () => doors[name]() });
+    if (name === 'close') {
+      // The freight doors can be set to close only while it is held.
+      const held = () => freight() && c().settings.constant;
+      b.onclick = () => { if (!held()) doors.close(); };
+      b.addEventListener('pointerdown', (e) => { if (held()) { b.setPointerCapture(e.pointerId); doors.close(); } });
+      for (const type of ['pointerup', 'pointercancel']) b.addEventListener(type, () => doors.letGo());
+    }
     bind(() => doors.command === name, (on) => b.setAttribute('aria-pressed', on));
     $('commands').append(b);
   }
-  for (const [name, called, tone, on, fitted] of Lamps) {
-    const lamp = make('span', { className: `lamp ${tone}`, textContent: name }), title = typeof called === 'function' ? called : () => called;
+  for (const [mine, [name, called, tone, made, fitted = () => true]] of rowsFor(Lamps, Freights.Lamps)) {
+    const lamp = make('span', { className: `lamp ${tone}`, textContent: name }), title = () => (!mine() ? '' : typeof called === 'function' ? called() : called), on = () => mine() && made();
     bind(title, (v) => { lamp.title = v; });
     bind(on, (v) => lamp.classList.toggle('on', v));
     bind(() => `${title()}: ${on() ? 'made' : 'open'}`, (v) => lamp.setAttribute('aria-label', v));
-    if (fitted) bind(fitted, (v) => { lamp.hidden = !v; });
+    bind(() => mine() && fitted(), (v) => { lamp.hidden = !v; });
     $('lamps').append(lamp);
   }
-  for (const [where, rows] of Object.entries(Readings))
-    for (const [label, value, warn, fitted = () => true] of rows) {
+  for (const [where, rows] of groupsFor(Readings, Freights.Readings))
+    for (const [mine, [label, value, warn, suits = () => true]] of rows) {
+      const fitted = () => mine() && suits();
       const dd = text(() => (fitted() ? value() : ''), make('dd')), row = make('div', {}, text(label, make('dt')), dd);
       if (warn) bind(() => fitted() && warn(), (on) => dd.classList.toggle('warn', on));
       bind(fitted, (on) => { row.hidden = !on; });
       $(`${where}-readings`).append(row);
     }
-  for (const [where, rows] of Object.entries(Switches))
-    for (const [label, hint, read, write] of rows) {
+  for (const [where, rows] of groupsFor(Switches, Freights.Switches))
+    for (const [mine, [label, hint, read, write]] of rows) {
       const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
-      bind(read, (on) => { box.checked = on; });
-      $(`${where}-switches`).append(make('label', { className: 'switch' }, box, text(label, make('span')), key(hint)));
+      bind(() => mine() && read(), (on) => { box.checked = on; });
+      const row = make('label', { className: 'switch' }, box, text(label, make('span')), ...(hint ? [key(hint)] : []));
+      bind(mine, (on) => { row.hidden = !on; });
+      $(`${where}-switches`).append(row);
     }
-  for (const [name, label, hint, shown, fitted = () => true] of Adjustments) {
+  for (const [mine, [name, label, hint, shown, suits = () => true]] of rowsFor(Adjustments, Freights.Adjustments)) {
+    const fitted = () => mine() && suits();
     const slider = make('input', { type: 'range', step: 'any', id: `set-${name}`, oninput: () => doors.set(name, Number(slider.value)) });
     // Arrow keys move it a fortieth of its travel, whatever the browser's own
     // step would be.
@@ -6556,9 +8215,9 @@ class Frames {
       doors.set(name, doors.get(name) + (way * (hi - lo)) / 40);
     });
     // Each operator has its own.
-    bind(() => doors.limits(name), ([, lo, hi]) => { Object.assign(slider, { min: lo, max: hi, value: doors.get(name) }); });
-    bind(() => doors.get(name), (v) => { slider.value = v; });
-    const value = text(() => shown(doors.get(name)), make('output', { htmlFor: slider.id }));
+    bind(() => mine() && doors.limits(name), (limits) => { if (limits) Object.assign(slider, { min: limits[1], max: limits[2], value: doors.get(name) }); });
+    bind(() => mine() && doors.get(name), (v) => { if (v !== false) slider.value = v; });
+    const value = text(() => (mine() ? shown(doors.get(name)) : ''), make('output', { htmlFor: slider.id }));
     bind(() => value.textContent, (v) => slider.setAttribute('aria-valuetext', v));
     const row = make('div', { className: 'slider' }, text(label, make('label', { htmlFor: slider.id })), value, slider, ...(hint ? [make('span', { className: 'hint' }, key(hint), ' more, ', key(`Shift+${hint}`), ' less')] : []));
     bind(fitted, (on) => { row.hidden = !on; });
@@ -6568,10 +8227,24 @@ class Frames {
   $('entrance').onchange = (e) => hang(e.target.value);
   bind(() => kind().key, (v) => { $('entrance').value = v; });
   $('interlock').onchange = (e) => lockWith(e.target.value);
-  bind(() => m().interlock, (v) => { $('interlock').value = v; });
+  bind(() => across() && m().interlock, (v) => { if (v) $('interlock').value = v; });
   bind(belted, (on) => { $('interlock').disabled = on; });
   $('operator').onchange = (e) => operateWith(e.target.value);
-  bind(() => m().operator, (v) => { $('operator').value = v; });
+  bind(() => across() && m().operator, (v) => { if (v) $('operator').value = v; });
+  // What the freight doors have instead of a choice of operators and interlocks,
+  // and what else is called otherwise there.
+  bind(freight, (on) => {
+    $('operator').hidden = $('interlock').hidden = on;
+    $('operator-heading').textContent = on ? 'The operators' : 'The operator';
+    $('interlock-heading').textContent = on ? 'The interlock and retiring cam' : 'The clutch and interlock';
+    for (const e of document.querySelectorAll('[data-doors]')) e.hidden = (e.dataset.doors === 'freight') !== on;
+    const [, hand, gauge] = $('obstruction').options;
+    hand.textContent = on ? 'A loaded pallet, on the sills' : 'A passenger’s hand';
+    gauge.textContent = on ? 'A force gauge, under the gate' : 'A door force gauge, at half travel';
+    const titles = on ? { pry: 'Hold to pull the landing door’s sections apart', key: 'Hold to pull the unlocking chain, in the key box at the landing. With the car away or the power off, the door can then be pulled open', push: 'Hold to push the gate up by hand' }
+                      : { pry: 'Hold to pry the hoistway door at the landing', key: 'Hold to turn the hoistway door unlocking device', push: 'Hold to push the car door open from inside' };
+    for (const b of document.querySelectorAll('[data-hold]')) b.title = titles[b.dataset.hold];
+  });
   $('obstruction').onchange = (e) => doors.setObstruction(e.target.value);
   bind(() => m().obstruction, (v) => { $('obstruction').value = v; });
   bind(() => (doors.paused ? 'Paused' : doors.slow ? 'Slow motion' : ''), (v) => { $('pace').textContent = v; });
@@ -6591,6 +8264,7 @@ class Frames {
   bind(() => m().reaching, (on) => $('reach-in').setAttribute('aria-pressed', on));
   bind(() => !m().reaching && !m().canReachIn, (on) => { $('reach-in').disabled = on; });
   text(() => {
+    if (freight()) return '';
     if (m().reaching) return m().vaneInReach ? 'A hand from the landing holds the sensing vane back, as the rollers would. The arm keeps the hoistway door from closing.' : 'The car door is past the zone lock. The arm still keeps the hoistway door from closing.';
     if (m().canReachIn) return 'The hoistway door is open far enough to reach in.';
     if (m().hatch[0] < Mechanism.ArmAt - 0.004) return 'Open the hoistway door first: hold K to unlock it and L to slide it 12 in.';
@@ -6598,6 +8272,7 @@ class Frames {
   }, $('reach-note'));
 
   const status = () => {
+    if (freight()) return Freights.status();
     const s = c().state;
     if (!doors.sim.power) return ['Operator off', 'bad'];
     if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
@@ -6608,7 +8283,7 @@ class Frames {
   };
   text(() => status()[0], $('status'));
   bind(() => status()[1], (v) => { $('status').className = v; });
-  bind(() => Math.round(1000 * Math.min(1, Math.max(0, m().car[0] / (kind().travel - 0.0127)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
+  bind(() => Math.round(1000 * Math.min(1, Math.max(0, freight() ? m().openShare : m().car[0] / (kind().travel - 0.0127)))), (v) => { $('travel').style.transform = `scaleX(${v / 1000})`; });
 
   for (const b of document.querySelectorAll('[data-hold]')) {
     const what = b.dataset.hold, hold = (on) => doors.hold(what, on);
@@ -6640,13 +8315,18 @@ class Frames {
   // ---- The keys. ----
 
   // The MONXT's motor has half the MOVFR's range of speeds.
-  const nudgeSetting = (name, step) => (e) => doors.set(name, doors.get(name) + (e.shiftKey ? -1 : 1) * (belted() && name.startsWith('high') ? 0.5 : 1) * step);
+  const nudgeSetting = (name, step, its, by) => (e) => {
+    const way = e.shiftKey ? -1 : 1;
+    if (freight()) doors.set(its, doors.get(its) + way * by);
+    else doors.set(name, doors.get(name) + way * (belted() && name.startsWith('high') ? 0.5 : 1) * step);
+  };
+  const Kinds = [...Entrance.all.map(({ key }) => key), 'freight'];
   const Keys = {
     o: () => doors.open(), c: () => doors.close(), d: () => doors.cycle(), n: () => doors.nudge(), b: () => doors.stepObstruction(),
     e: () => doors.setLightCurtain(!c().settings.lightCurtain), p: () => doors.setPower(!doors.sim.power),
     x: () => doors.setFault('debris', !m().settings.debris), g: () => doors.setFault('stickyLock', !m().settings.stickyLock),
-    j: reachIn, i: (e) => (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(gal() ? 'e5a' : 'gal')), y: () => hang(Entrance.all[(Entrance.all.indexOf(kind()) + 1) % Entrance.all.length].key), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
-    q: nudgeSetting('highOpen', 5), w: nudgeSetting('highClose', 2), f: nudgeSetting('closeTorque', 0.1), m: nudgeSetting('closer', 0.25),
+    j: reachIn, i: (e) => across() && (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(gal() ? 'e5a' : 'gal')), y: () => hang(Kinds[(Kinds.indexOf(kind().key) + 1) % Kinds.length]), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
+    q: nudgeSetting('highOpen', 5, 'doorOpen', 5), w: nudgeSetting('highClose', 2, 'doorClose', 5), f: nudgeSetting('closeTorque', 0.1, 'torque', 5), m: nudgeSetting('closer', 0.25, 'weight', 0.1),
     arrowup: (e) => doors.moveCar(e.shiftKey ? 6 : 1), arrowdown: (e) => doors.moveCar(e.shiftKey ? -6 : -1), home: () => doors.levelCar(),
     a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), s: () => toggleShow('shadows'),
     1: () => side('car'), 2: () => side('front'), 3: () => side('landing'), 4: () => side('edge'), 5: () => side('above'),
@@ -6670,8 +8350,15 @@ class Frames {
     }
     e.preventDefault();
   });
-  document.addEventListener('keyup', (e) => { const what = Held[e.key.toLowerCase()]; if (what) doors.hold(what, false); });
-  addEventListener('blur', () => doors.release());
+  document.addEventListener('keyup', (e) => {
+    const what = Held[e.key.toLowerCase()];
+    if (what) doors.hold(what, false);
+    if (e.key.toLowerCase() === 'c') doors.letGo();
+  });
+  addEventListener('blur', () => {
+    doors.release();
+    doors.letGo();
+  });
 
   // ---- The view: drag to turn it, scroll to zoom toward the pointer. ----
 
@@ -6807,7 +8494,7 @@ class Frames {
       return q[3] > 0 ? [((q[0] / q[3] + 1) / 2) * width, ((1 - q[1] / q[3]) / 2) * height] : null;
     };
     const landing = camera.eye[2] < -0.3;
-    const labels = show.labels ? scene.labels(doors, { close: camera.distance < 1.6, landing, above: camera.now.rise > 0.7, aside: camera.eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > Scene.CarDoorFace }) : [];
+    const labels = show.labels ? scene.labels(doors, { close: camera.distance < scene.constructor.Near, landing, above: camera.now.rise > 0.7, aside: camera.eye[0], walls: show.walls, cab: show.cab, hidden: !show.phantom && camera.eye[2] > scene.constructor.CarDoorFace, phantom: show.phantom }) : [];
     drawLabels(overlay.getContext('2d'), labels, project, { width, height, ratio, colors: theme.labels });
     $('hint').textContent = camera.zoomed ? 'Drag to turn · right-drag to slide · scroll to zoom · double-click for the whole entrance'
                                           : 'Drag to turn it · scroll to zoom in on a part · D cycles the doors · F1 for the keys';
@@ -6821,16 +8508,17 @@ class Frames {
   // As the Windows app's command line:
   // ?doors=two&interlock=e5a&cycle=1&look=interlock starts there, or with
   // operator=monxt, for a link or a screenshot.
-  const hung = Entrance.all.find(({ key }) => key === (asked.get('doors') || kept.get('doors')));
-  if (hung) doors.setEntrance(hung.key);
+  const hung = Kinds.find((key) => key === (asked.get('doors') || kept.get('doors')));
+  if (hung && hung !== 'freight') doors.setEntrance(hung);
   const fitted = asked.get('interlock') || kept.get('interlock'), driven = asked.get('operator') || (asked.has('interlock') ? 'movfr' : kept.get('operator'));
   if (Mechanism.Interlocks.includes(fitted)) doors.setInterlock(fitted);
   if (Mechanism.Operators.includes(driven)) doors.setOperator(driven);
+  if (hung === 'freight') doors.setEntrance(hung);
   if (camera) setScene();
   for (const name of ['labels', 'phantom', 'walls', 'cab', 'shadows']) if (asked.has(name)) show[name] = asked.get(name) !== '0';
   if (Doors.Obstructions.includes(asked.get('obstruction'))) doors.setObstruction(asked.get('obstruction'));
   if (asked.has('car')) { doors.mechanism.setCarTarget(Number(asked.get('car')) / Inches || 0); doors.advance(8); }
-  if (asked.has('open')) { doors.open(); doors.advance(4); }
+  if (asked.has('open')) { doors.open(); doors.advance(freight() ? 9 : 4); }
   if (asked.has('cycle')) { doors.cycle(); doors.advance(Math.min(30, Number(asked.get('cycle')) || 0)); doors.setPaused(true); }
   if (camera) {
     if (Camera.Sides[asked.get('from')]) camera.side(asked.get('from'));
