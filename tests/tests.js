@@ -38,6 +38,8 @@
 
   ClutchTests(test, check);
   BlockTests(test, check);
+  SolidBlockTests(test, check);
+  CloserTests(test, check);
   MonxtTests(test, check);
   EntranceTests(test, check);
   ShapeTests(test, check);

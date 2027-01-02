@@ -23,6 +23,17 @@ function FreightTests(test, check) {
     return t;
   };
   const settle = (doors, limit = 40) => run(doors, limit, () => !doors.running);
+  // Shut at the landing it stands with its cam down, unlocked. Called to run the cam goes
+  // up and it locks, and then down again and it is unlocked.
+  const locks = (doors) => {
+    const m = doors.mechanism, unlocked = () => m.doorsShut && !m.doorLock && m.cam.dropped, before = unlocked();
+    doors.setRun(true);
+    run(doors, 1.5);
+    const locked = doors.sim.doorsProved && m.cam.lifted;
+    doors.setRun(false);
+    settle(doors);
+    return before && locked && unlocked();
+  };
   const opened = (set) => {
     const doors = fitted(set);
     doors.open();
@@ -30,7 +41,7 @@ function FreightTests(test, check) {
     return doors;
   };
 
-  test('Freight: a cycle opens all the way, warns, closes, locks and comes to rest', () => {
+  test('Freight: a cycle opens all the way, warns, closes, comes to rest unlocked, and locks for the car to run', () => {
     const doors = fitted(), m = doors.mechanism;
     doors.cycle();
     let up = 0, down = 0, gate = 0;
@@ -39,7 +50,7 @@ function FreightTests(test, check) {
       down = Math.max(down, m.landing.down);
       gate = Math.max(gate, m.gate.up);
     });
-    check(!doors.running && doors.sim.doorsProved && m.cam.lifted, 'it did not finish closed, locked, its cam lifted and at rest');
+    check(!doors.running && locks(doors), 'it did not finish closed and at rest, its cam down, or doesn’t lock');
     near(up, Travel, 0.02, 'the upper section’s rise');
     near(down, Travel, 0.004, 'the lower section’s fall');
     check(gate > GateTravel - 0.01, `the gate rose only ${gate.toFixed(3)} m`);
@@ -68,7 +79,7 @@ function FreightTests(test, check) {
     const fast = opened((d) => { for (const name of ['doorClose', 'gateClose', 'low', 'torque']) d.set(name, 100); });
     fast.close();
     settle(fast);
-    check(fast.sim.doorsProved && fast.sim.measures.gateSpeed <= 0.6096 && fast.sim.measures.doorSpeed <= 0.3048, 'set as fast as they go they are too fast');
+    check(locks(fast) && fast.sim.measures.gateSpeed <= 0.6096 && fast.sim.measures.doorSpeed <= 0.3048, 'set as fast as they go they are too fast');
   });
 
   test('Freight: the sections stay level with each other, and the sill comes down to the floor', () => {
@@ -82,6 +93,8 @@ function FreightTests(test, check) {
 
   test('Freight: locked, the ratchet holds the door at its first tooth, and the contacts stay made', () => {
     const doors = fitted(), m = doors.mechanism;
+    doors.setRun(true);
+    run(doors, 1.5);
     doors.hold('pry', true);
     run(doors, 2);
     check(m.landing.caught === 0, `tooth ${m.landing.caught} has the hook`);
@@ -108,7 +121,38 @@ function FreightTests(test, check) {
     check(doors.control.state === 'stranded' && m.landing.down > 0.2 && !doors.running, `left open with no car there, it is ${doors.control.state}`);
     doors.levelCar();
     settle(doors, 60);
-    check(doors.sim.doorsProved && m.landing.down < 0.001, 'with the car back it did not shut and lock');
+    check(m.landing.down < 0.001 && locks(doors), 'with the car back it did not shut and lock');
+  });
+
+  test('Freight: the cam is lifted only for the car to run: that locks the door before the car moves, and it comes down again when the car has stopped', () => {
+    for (const steps of [6, -30]) {
+      const doors = fitted(), m = doors.mechanism, { cam } = m, at = {};
+      settle(doors);
+      check(cam.dropped && !m.doorLock && m.doorsShut && !doors.running, 'it does not start with the cam down and the door unlocked');
+      const from = m.time;
+      doors.moveCar(steps);
+      let still = null;
+      run(doors, 20, () => !doors.running, () => {
+        const t = m.time - from;
+        if (!cam.dropped) at.lifts ??= t;
+        if (m.doorLock) at.locked ??= t;
+        if (m.z) at.moved ??= t;
+        if (m.z === m.zTarget) { at.there ??= t; still ??= cam.lifted && m.doorLock; }
+        if (at.there && cam.dropped) at.dropped ??= t;
+        check(!m.z || m.z === m.zTarget || m.doorLock, 'it ran with the door unlocked');
+      });
+      check(at.lifts < at.locked && at.locked <= at.moved && at.moved < at.there && at.there < at.dropped && still, `${steps / 2} in.: ${JSON.stringify(at)}`);
+      check(m.doorLock !== m.inZone && m.doorsShut, `${steps / 2} in. off, the door is ${m.doorLock ? 'locked' : 'unlocked'}`);
+    }
+    // Releveling with the doors open, it stays down; and no lock, no run.
+    const open = opened(), stuck = fitted((d) => d.setFault('stickyLock', true));
+    open.moveCar(4);
+    let lifted = false;
+    run(open, 10, () => !open.running, () => { lifted ||= !open.mechanism.cam.dropped; });
+    check(!lifted && Math.abs(open.mechanism.z * Inches - 2) < 0.01, 'with the doors open it was lifted, or the car did not level');
+    stuck.moveCar(6);
+    run(stuck, 5);
+    check(stuck.mechanism.z === 0 && stuck.mechanism.waits && stuck.mechanism.cam.lifted, 'the car ran with the lock stuck');
   });
 
   test('Freight: at the landing the operator holds it shut against a pull, even unlocked', () => {
@@ -120,7 +164,7 @@ function FreightTests(test, check) {
     doors.hold('pry', false);
     doors.hold('key', false);
     settle(doors);
-    check(doors.sim.doorsProved, 'let go, it did not lock');
+    check(locks(doors), 'let go, it did not lock');
   });
 
   test('Freight: the closing hook rides over the teeth, and holds in a lower one if it stops there', () => {
@@ -147,6 +191,7 @@ function FreightTests(test, check) {
 
   test('Freight: the cam unlocks it within 9 in. of the landing, never beyond 10, and never lifted', () => {
     const cam = new RetiringCam();
+    cam.rise = RetiringCam.Lift;
     check(Math.max(...[-0.3, 0, 0.3].map((z) => cam.push(z))) < -0.019, 'lifted, it comes within 3/4 in. of the roller');
     cam.rise = 0;
     const far = (inches) => cam.push(inches / Inches);
@@ -175,7 +220,7 @@ function FreightTests(test, check) {
     check(!sounded, 'it sounded');
     check(began > 0 && began < 2.5, `the gate started after ${began.toFixed(1)} s`);
     settle(doors);
-    check(doors.sim.doorsProved, 'they are not shut and locked');
+    check(locks(doors), 'they are not shut, or don’t lock');
     const held = opened();
     held.setBoard('buzzer', false);
     held.setObstruction('hand');
@@ -195,7 +240,7 @@ function FreightTests(test, check) {
     check(c.nudging && c.state === 'closing', 'they never nudged');
     doors.setObstruction('none');
     settle(doors, 60);
-    check(doors.sim.doorsProved, 'they did not shut once it was gone');
+    check(locks(doors), 'they did not shut once it was gone');
   });
 
   test('Freight: the curtain broken as the gate comes down opens it again, and the landing door has not moved', () => {
@@ -232,17 +277,21 @@ function FreightTests(test, check) {
     settle(doors);
     check(c.state === 'open', 'let go, they did not open');
     doors.close();
-    run(doors, 30, () => doors.sim.doorsProved);
+    run(doors, 30, () => c.state === 'closed');
     doors.letGo();
     settle(doors);
-    check(doors.sim.doorsProved, 'let go with them shut, they opened');
+    check(locks(doors), 'let go with them shut, they opened');
   });
 
   test('Freight: without power the cam falls and unlocks the door, and it stays wherever it is put', () => {
     const doors = fitted(), m = doors.mechanism;
+    doors.setRun(true);
+    run(doors, 1.5);
+    check(doors.sim.doorsProved, 'called to run, it is not locked');
     doors.setPower(false);
     settle(doors);
     check(!m.doorLock && m.doorClosed, 'it is still locked');
+    doors.setRun(false);
     doors.hold('pry', true);
     run(doors, 1.5);
     doors.hold('pry', false);
@@ -253,7 +302,7 @@ function FreightTests(test, check) {
     near(m.landing.down, at, 0.001, 'where it stays');
     doors.setPower(true);
     settle(doors, 60);
-    check(doors.sim.doorsProved, 'with the power back it did not shut and lock');
+    check(locks(doors), 'with the power back it did not shut, or doesn’t lock');
   });
 
   test('Freight: bent rails stop it both ways, and a gummed-up arm leaves it shut but not locked', () => {
@@ -269,7 +318,9 @@ function FreightTests(test, check) {
     const gummed = fitted((d) => d.setFault('stickyLock', true));
     gummed.cycle();
     settle(gummed);
-    check(gummed.mechanism.doorClosed && !gummed.mechanism.doorLock && !gummed.sim.doorsProved, 'it locked all the same');
+    gummed.setRun(true);
+    settle(gummed);
+    check(gummed.mechanism.doorClosed && gummed.mechanism.cam.lifted && !gummed.mechanism.doorLock && !gummed.sim.doorsProved, 'it locked all the same');
     gummed.setFault('stickyLock', false);
     settle(gummed);
     check(gummed.sim.doorsProved, 'freed, it did not lock');
@@ -284,7 +335,7 @@ function FreightTests(test, check) {
       const doors = fitted((d) => { for (const [key, value] of Object.entries(set)) d.set(key, value); });
       doors.cycle();
       const t = settle(doors, 90);
-      check(doors.sim.doorsProved && !doors.running && !doors.control.stalls, 'it did not');
+      check(!doors.running && !doors.control.stalls && locks(doors), 'it did not');
       return `in ${t.toFixed(0)} s`;
     });
 
@@ -300,7 +351,7 @@ function FreightTests(test, check) {
     doors.setEntrance('two');
     check(doors.mechanism.interlock === 'e5a' && doors.get('highOpen') === 40 && doors.control.state === 'closed', 'the two-speed doors came back otherwise');
     doors.setEntrance('freight');
-    check(doors.get('gateClose') === 60 && doors.mechanism.landing.up === 0 && doors.sim.doorsProved, 'the freight doors came back otherwise');
+    check(doors.get('gateClose') === 60 && doors.mechanism.landing.up === 0 && doors.mechanism.doorsShut, 'the freight doors came back otherwise');
     doors.reset();
     check(doors.get('gateClose') === FreightControl.Settings.gateClose, 'reset did not set them back');
   });
@@ -338,12 +389,14 @@ function FreightTests(test, check) {
 
   test('Freight drawing: the hook stands 5/16 in. over the ratchet, and the cam’s face is on the roller', () => {
     const doors = fitted();
+    doors.setRun(true);
+    settle(doors);
     posed(doors);
     const tooth = bounds(scene.arm, undefined, (p) => p[2] > 0.0645 && p[1] < HookY + 0.01).high[1];
     near((HookY - tooth) * Inches, 5 / 16, 0.02, 'the gap, in inches');
-    const roller = () => bounds(scene.arm).high[2], cam = () => bounds(scene.camFace).low[2];
+    const roller = () => bounds(scene.arm).high[2], cam = () => bounds(scene.cam.plate).low[2];
     check(cam() - roller() > 0.019, `lifted, the cam is ${((cam() - roller()) * Inches).toFixed(2)} in. from the roller`);
-    doors.setPower(false);
+    doors.setRun(false);
     settle(doors);
     posed(doors);
     near(roller(), cam(), 0.0025, 'dropped, the roller’s front and the cam’s face');
@@ -369,10 +422,10 @@ function FreightTests(test, check) {
 
   test('Freight drawing: nothing the car carries comes near what is on the wall, but the cam and the roller', () => {
     const doors = opened();
-    for (const set of [() => {}, () => doors.setPower(false), () => { doors.setPower(true); doors.close(); settle(doors); }]) {
+    for (const set of [() => {}, () => doors.setPower(false), () => { doors.setPower(true); doors.close(); settle(doors); }, () => { doors.setRun(true); settle(doors); }]) {
       set();
       posed(doors);
-      const car = bounds(scene.car, (part) => [scene.camFace, ...scene.camLinks, scene.rod, scene.pushUp].includes(part)).low[2];
+      const car = bounds(scene.car, (part) => [scene.cam.plate, ...scene.cam.links, scene.cam.rod, scene.pushUp].includes(part)).low[2];
       check(car > Platform - 0.0001, `something on the car comes to ${car.toFixed(4)}`);
       for (const part of scene.root.children) {
         if ([scene.car, scene.arm, scene.pallet, scene.gauge, scene.pullUp, scene.pullDown].includes(part)) continue;

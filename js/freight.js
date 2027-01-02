@@ -237,15 +237,17 @@ const Freight = (() => {
     static Slant = 0.045;
 
     constructor() { this.reset(); }
-    // Lifted away, for the car to run.
+    // Down, as it is wherever the car stands. Its motor lifts it only for the car to run.
     reset() {
-      this.rise = RetiringCam.Lift;
+      this.rise = 0;
       this.riseV = 0;
     }
     get angle() { return Math.asin(Math.sin(RetiringCam.Dropped) + this.rise / RetiringCam.Link); }
     // How far back from the landing it is drawn.
     get back() { return RetiringCam.Link * (Math.cos(RetiringCam.Dropped) - Math.cos(this.angle)); }
     get lifted() { return this.rise > 0.94 * RetiringCam.Lift; }
+    // All the way down, where it works its switch.
+    get dropped() { return this.rise < 0.04 * RetiringCam.Lift; }
     // How far it has an interlock's roller in, its middle so far above the
     // roller: as far as its throw, less what the cam is drawn back and what its
     // bent ends fall back.
@@ -300,12 +302,14 @@ class FreightMechanism {
     Object.assign(this.gate.settings, { weight: s.gateWeight, friction: s.friction });
   }
 
-  reset() {
+  // Shut, at rest, the car so far above the landing, and the cam down there.
+  reset(z = 0) {
     this.time = 0;
     this.landing.reset();
     this.gate.reset();
     this.cam.reset();
-    this.z = this.zTarget = 0;
+    this.z = this.zTarget = z;
+    this.landing.arm = Math.max(0, this.cam.push(z));
     this.pry = this.shut = this.key = this.push = this.reaching = false;
     this.setObstruction('none');
   }
@@ -326,7 +330,10 @@ class FreightMechanism {
   get doorClosed() { return this.landing.closed; }
   get doorLock() { return this.landing.locked; }
   get gateSwitch() { return this.gate.closed; }
-  get doorsProved() { return this.doorClosed && this.doorLock && this.gateSwitch; }
+  get doorsShut() { return this.doorClosed && this.gateSwitch; }
+  get doorsProved() { return this.doorsShut && this.doorLock; }
+  // The car sent off, and waiting for the cam to let the lock go home.
+  get waits() { return this.z !== this.zTarget && this.doorsShut && !this.doorLock; }
 
   // The pallet, or a person, goes in once there is room under the gate and the
   // door and the sills are down; the gauge as soon as the gate is over it.
@@ -343,8 +350,8 @@ class FreightMechanism {
   step(dt, drive) {
     const { landing, gate, cam } = this, h = FreightMechanism.Heights[this.obstruction];
     const there = this.place(), onSills = there && this.obstruction !== 'gauge';
-    // The car creeps to where it was sent.
-    const off = this.zTarget - this.z, most = 0.1 * dt;
+    // The car creeps to where it was sent, its doors locked if they are shut.
+    const off = this.waits ? 0 : this.zTarget - this.z, most = 0.1 * dt;
     this.z += Math.abs(off) < most ? off : Math.sign(off) * most;
 
     const reach = cam.push(this.z);

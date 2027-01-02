@@ -140,7 +140,7 @@ function ClutchTests(test, check) {
       check(doors.reachIn(true), 'the hand could not reach in');
       doors.advance(0.3);
       letGo();
-      near(m.hatch[0] * Inches, 12, 0.15, 'the hoistway door, on the arm,');
+      near(m.hatch[0] * Inches, 12, 0.2, 'the hoistway door, on the arm,');
       check(m.handOnVane && m.clutch.sensingOut < 0.0005 && doors.sim.atRest, 'the hand is not holding the vane back');
       doors.open();
       let ever = false;

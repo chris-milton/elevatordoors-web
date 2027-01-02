@@ -89,7 +89,7 @@
   // ---- The panel beside it. ----
 
   const m = () => doors.mechanism, kind = () => m().entrance, c = () => doors.control, clutch = () => m().clutch;
-  const gal = () => m().interlock === 'gal', e5a = () => m().interlock === 'e5a';
+  const gal = () => m().interlock === 'gal', e5a = () => m().interlock === 'e5a', solid = () => m().interlock === 'block';
   const belted = () => !!m().belt, cranked = () => !belted();
   const measured = (value, decimals, unit, scale = 1) => (value < 0 ? '—' : `${number(value * scale, decimals)} ${unit}`);
   const measures = () => doors.sim.measures;
@@ -145,6 +145,10 @@
       ['Lock release roller moved', () => `${number(Math.max(0, m().u) * Inches, 3)} in.`, null, gal],
       ['Vane, from the opening block', () => blockAt(0), null, e5a],
       ['Vane, from the closing block', () => blockAt(1), null, e5a],
+      ['Vane to notch, outer', () => blockAt(0), null, solid],
+      ['Vane to notch, inner', () => blockAt(1), null, solid],
+      ['Retiring cam', () => { const k = m().cam, up = k.rise / Freight.RetiringCam.Lift; return k.lifted ? 'lifted away' : k.dropped ? 'dropped, its switch made' : `${number(100 * up, 0)} % lifted`; }, null, solid],
+      ['Lock’s roller pushed in', () => `${number(Math.max(0, m().u) * Inches, 2)} in.`, null, solid],
       ['Opening block turned', () => turned(0), null, e5a],
       ['Closing block turned', () => turned(1), null, e5a],
       ['Belt ahead of the car door', () => `${number(Math.max(0, clutch().belt - m().car[0]) * Inches, 2)} in.`, null, belted],
@@ -184,6 +188,7 @@
     car: [
       ['Car floor', () => (Math.abs(m().z) < 0.0005 ? 'level' : `${number(Math.abs(m().z) * Inches, 1)} in. ${m().z > 0 ? 'above' : 'below'} the landing`), () => !m().inZone],
       ['Zone lock', () => (m().restricted ? 'caught' : m().inZone ? 'free (in the zone)' : 'set'), () => m().restricted, gal],
+      ['Hoistway door', () => (m().waits ? 'the car waits for it to lock' : m().inZone ? 'the cam unlocks it here' : 'out of the cam’s reach'), () => !m().inZone, solid],
       ['Car door', () => (m().inZone ? 'unlocks here (in the zone)' : 'stays locked here'), () => !m().inZone, belted],
     ],
   };
@@ -192,7 +197,7 @@
     ['highClose', 'Closing speed (HSC)', 'W', (v) => `${number(v, 0)} Hz`],
     ['nudging', 'Nudging speed', '', (v) => `${number(v, 0)} Hz`],
     ['closeTorque', 'Closing torque limit', 'F', (v) => `${number((100 * v) / (belted() ? Nxt : Mechanism).RatedTorque, 0)} % of rated`],
-    ['closer', 'Closer weight', 'M', () => `${number(m().closerMass * Pounds, 1)} lb`],
+    ['closer', 'Closer spring, set up', 'M', () => `pulls ${number(m().closerShut * PoundsForce, 1)} lb, shut`],
     ['carWeight', () => (kind().panels > 1 ? 'Car door panels' : 'Car door panel'), '', () => `${number(m().carMass * Pounds, 0)} lb${kind().panels > 1 ? ' each' : ''}`],
     ['hatchWeight', () => (kind().panels > 1 ? 'Hoistway door panels' : 'Hoistway door panel'), '', () => `${number(m().hatchMass * Pounds, 0)} lb${kind().panels > 1 ? ' each' : ''}`],
     ['friction', 'Hanger and gib friction', '', (v) => `×${number(v, 2)}`],
@@ -200,14 +205,19 @@
     ['lockingCam', 'Zone lock’s cam on the track', '', (v) => (Math.abs(v) < 0.0002 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'outward' : 'inward'}`), gal],
     ['vaneSet', 'Vane along the car door', '', (v) => (Math.abs(v) < 0.0002 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'outward: takes the door sooner' : 'inward: takes the door later'}`), e5a],
     ['blockStop', 'Opening block’s stop bolt', '', (v) => (Math.abs(v) < 0.0001 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'out: lifts the hook less' : 'in: lifts the hook more'}`), e5a],
+    ['blockSet', 'Drive block in its slots', '', (v) => (Math.abs(v) < 0.0002 ? 'the vane in its middle' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'outward: the vane takes the door later' : 'inward: the vane takes the door sooner'}`), solid],
+    ['camSet', 'Retiring cam, toward the landing', '', (v) => (Math.abs(v) < 0.0002 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'nearer: pushes the roller farther' : 'back: lifts the hook less'}`), solid],
     ['rollerStop', 'Release roller’s stop screw', '', (v) => (Math.abs(v) < 0.0001 ? 'as set' : `${number(Math.abs(v) * Inches, 2)} in. ${v > 0 ? 'out: hoistway keeper lifts more, car door’s less' : 'in: hoistway keeper lifts less, car door’s more'}`), belted],
   ];
   const Switches = {
     doorway: [['Light curtain', 'E', () => c().settings.lightCurtain, (on) => doors.setLightCurtain(on)]],
-    car: [['Operator power', 'P', () => doors.sim.power, (on) => doors.setPower(on)]],
+    car: [
+      ['Car called to run: lifts the cam', '', () => doors.sim.run, (on) => doors.setRun(on), solid],
+      ['Operator power', 'P', () => doors.sim.power, (on) => doors.setPower(on)],
+    ],
     faults: [
       ['Grit in the hoistway door’s sill', 'X', () => m().settings.debris, (on) => doors.setFault('debris', on)],
-      [() => (gal() ? 'A gummed-up beak pivot' : e5a() ? 'A gummed-up lock plate' : 'A gummed-up keeper pivot'), 'G', () => m().settings.stickyLock, (on) => doors.setFault('stickyLock', on)],
+      [() => (gal() ? 'A gummed-up beak pivot' : e5a() ? 'A gummed-up lock plate' : solid() ? 'A gummed-up bell crank' : 'A gummed-up keeper pivot'), 'G', () => m().settings.stickyLock, (on) => doors.setFault('stickyLock', on)],
     ],
   };
   const Shortcuts = [
@@ -216,8 +226,8 @@
     ['E', 'Light curtain on or off'], ['L', 'Hold to pry the hoistway door at the landing, or pull the freight door’s sections apart'], ['K', 'Hold to turn the hoistway door unlocking device'],
     ['H', 'Hold to push the car door open from inside, or the gate up'], ['J', 'With GAL’s clutch, lift the zone lock by hand, the hoistway door open; again to let go'], ['↑ ↓', 'Move the car ½ in. (Shift: 3 in.)'], ['Home', 'Level the car'],
     ['P', 'Operator power on or off'], ['Q, W', 'Faster opening, closing (Shift: slower)'], ['F', 'More closing torque (Shift: less)'],
-    ['M', 'A heavier closer weight, or freight door (Shift: lighter)'], ['X, G', 'Grit in the sill, or bent guide rails; a gummed-up lock'],
-    ['Y', 'Next kind of doors: center opening, single slide, two-speed, freight'], ['I', 'With the MOVFR, the other interlock: GAL’s, or the Westinghouse E5A (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
+    ['M', 'A stronger closer spring, or a heavier freight door (Shift: weaker, or lighter)'], ['X, G', 'Grit in the sill, or bent guide rails; a gummed-up lock'],
+    ['Y', 'Next kind of doors: center opening, single slide, two-speed, freight'], ['I', 'With the MOVFR, the next interlock: GAL’s, the Westinghouse E5A, or the early Westinghouse block and retiring cam (Shift: the other operator, the MOVFR or the MONXT)'], ['R', 'Reset everything'], ['Space', 'Pause or resume'], ['T', 'Slow motion'],
     ['A', 'Part labels on or off'], ['V', 'See through the car door and the cab, or not'], ['U', 'Cab shown or hidden'], ['Z', 'Hoistway wall shown or hidden'],
     ['S', 'Shadows on or off: off is easier on the graphics card'],
     ['1 to 5', 'Look from the car, straight on, the landing, edge-on, above'],
@@ -275,11 +285,11 @@
       $(`${where}-readings`).append(row);
     }
   for (const [where, rows] of groupsFor(Switches, Freights.Switches))
-    for (const [mine, [label, hint, read, write]] of rows) {
+    for (const [mine, [label, hint, read, write, suits = () => true]] of rows) {
       const box = make('input', { type: 'checkbox', role: 'switch', onchange: () => write(box.checked) });
       bind(() => mine() && read(), (on) => { box.checked = on; });
       const row = make('label', { className: 'switch' }, box, text(label, make('span')), ...(hint ? [key(hint)] : []));
-      bind(mine, (on) => { row.hidden = !on; });
+      bind(() => mine() && suits(), (on) => { row.hidden = !on; });
       $(`${where}-switches`).append(row);
     }
   for (const [mine, [name, label, hint, shown, suits = () => true]] of rowsFor(Adjustments, Freights.Adjustments)) {
@@ -351,11 +361,13 @@
     return 'The clutch is behind the hoistway door. Close the car door to reach it.';
   }, $('reach-note'));
 
+  // Shut, where a cam locks the door only for the car to run, and where none does.
+  const shut = (cam) => (doors.sim.doorsProved ? ['Closed and locked', ''] : !cam || doors.sim.run || m().z !== m().zTarget ? ['Closed, not locked', 'busy'] : ['Closed, and unlocked till the car runs', '']);
   const status = () => {
     if (freight()) return Freights.status();
     const s = c().state;
     if (!doors.sim.power) return ['Operator off', 'bad'];
-    if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
+    if (s === 'closed') return shut(solid());
     if (s === 'opening') return [c().reopening ? 'Reopening' : 'Opening', 'busy'];
     if (s === 'open') return [c().reopen ? 'Held open' : 'Open', 'busy'];
     if (s === 'closing') return [c().nudging ? 'Nudging closed' : 'Closing', 'busy'];
@@ -405,7 +417,7 @@
     o: () => doors.open(), c: () => doors.close(), d: () => doors.cycle(), n: () => doors.nudge(), b: () => doors.stepObstruction(),
     e: () => doors.setLightCurtain(!c().settings.lightCurtain), p: () => doors.setPower(!doors.sim.power),
     x: () => doors.setFault('debris', !m().settings.debris), g: () => doors.setFault('stickyLock', !m().settings.stickyLock),
-    j: reachIn, i: (e) => across() && (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(gal() ? 'e5a' : 'gal')), y: () => hang(Kinds[(Kinds.indexOf(kind().key) + 1) % Kinds.length]), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
+    j: reachIn, i: (e) => across() && (e.shiftKey ? operateWith(belted() ? 'movfr' : 'monxt') : cranked() && lockWith(Mechanism.Interlocks[(Mechanism.Interlocks.indexOf(m().interlock) + 1) % Mechanism.Interlocks.length])), y: () => hang(Kinds[(Kinds.indexOf(kind().key) + 1) % Kinds.length]), r: () => doors.reset(), ' ': () => doors.setPaused(!doors.paused), t: () => doors.setSlow(!doors.slow),
     q: nudgeSetting('highOpen', 5, 'doorOpen', 5), w: nudgeSetting('highClose', 2, 'doorClose', 5), f: nudgeSetting('closeTorque', 0.1, 'torque', 5), m: nudgeSetting('closer', 0.25, 'weight', 0.1),
     arrowup: (e) => doors.moveCar(e.shiftKey ? 6 : 1), arrowdown: (e) => doors.moveCar(e.shiftKey ? -6 : -1), home: () => doors.levelCar(),
     a: () => toggleShow('labels'), v: () => toggleShow('phantom'), u: () => toggleShow('cab'), z: () => toggleShow('walls'), s: () => toggleShow('shadows'),
@@ -603,6 +615,7 @@
   if (camera) {
     if (Camera.Sides[asked.get('from')]) camera.side(asked.get('from'));
     if (asked.get('look') === 'interlock') camera.look(...scene.interlockView);
+    if (asked.get('look') === 'block' && scene.block) camera.look(...scene.block.blockView);
     if (asked.has('at')) camera.look(asked.get('at').split(',').map((v) => Number(v) / Inches), (Number(asked.get('distance')) || 24) / Inches);
     camera.ease(1e3);
   }

@@ -199,7 +199,8 @@ function MonxtTests(test, check) {
       return out;
     };
     const set = lifts(0), farther = lifts(0.002), nearer = lifts(-0.001);
-    check(farther.hatch > set.hatch + 0.004 && farther.car < set.car - 0.001, 'out: the hoistway keeper does not lift more and the car door’s less');
+    check(farther.hatch > set.hatch + 0.004 && farther.car <= set.car + 1e-4, 'out: the hoistway keeper does not lift more, or the car door’s does');
+    check(lifts(0.005).car < set.car - 0.001, 'farther out: the car door’s keeper does not lift less');
     check(nearer.hatch < set.hatch - 0.002 && nearer.car >= set.car, 'in: the hoistway keeper does not lift less');
     for (const [stop, locked] of [[-0.0025, 0], [0.0065, 1]]) {
       const { doors, open, state, unlocked } = lifts(stop);

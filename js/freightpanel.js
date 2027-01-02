@@ -51,7 +51,7 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
     cycle: [
       ['Opening time', () => measured(v().openTime, 1, 's')],
       ['Landing door, when the gate started to open', () => percent(v().gateWaited), () => !c().settings.constant && v().gateWaited >= 0 && v().gateWaited < 2 / 3 - 0.005],
-      ['Closing time, to locked', () => measured(v().closeTime, 1, 's')],
+      ['Closing time', () => measured(v().closeTime, 1, 's')],
       ['Gate, when the landing door started to close', () => percent(v().doorWaited), () => !c().settings.constant && v().doorWaited >= 0 && v().doorWaited < 2 / 3 - 0.005],
       ['Gate’s average closing speed', () => measured(v().gateSpeed, 2, 'ft/s', Feet), () => v().gateSpeed > Most.gate],
       ['Each section’s average closing speed', () => measured(v().doorSpeed, 2, 'ft/s', Feet), () => v().doorSpeed > Most.door],
@@ -63,7 +63,7 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
     ],
     car: [
       ['Car floor', () => (Math.abs(m().z) < 0.0005 ? 'level' : `${number(Math.abs(m().z) * Inches, 1)} in. ${m().z > 0 ? 'above' : 'below'} the landing`), () => !m().inZone],
-      ['Retiring cam', () => (m().inZone ? 'reaches the interlock here' : 'can’t reach the interlock here'), () => !m().inZone],
+      ['Retiring cam', () => (m().waits ? 'lifting: the car waits for the lock' : m().inZone ? 'reaches the interlock here' : 'can’t reach the interlock here'), () => !m().inZone],
     ],
   };
 
@@ -91,7 +91,10 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
       ['Close only while the button is held', '', () => c().settings.constant, (x) => doors.setBoard('constant', x)],
       ['Landing door and gate move together', '', () => c().settings.together, (x) => doors.setBoard('together', x)],
     ],
-    car: [['Operators’ power', 'P', on, (x) => doors.setPower(x)]],
+    car: [
+      ['Car called to run: lifts the cam', '', () => doors.sim.run, (x) => doors.setRun(x)],
+      ['Operators’ power', 'P', on, (x) => doors.setPower(x)],
+    ],
     faults: [
       ['Guide rails bent in, halfway', 'X', () => m().settings.debris, (x) => doors.setFault('debris', x)],
       ['A gummed-up locking arm', 'G', () => m().settings.stickyLock, (x) => doors.setFault('stickyLock', x)],
@@ -101,7 +104,7 @@ const FreightPanel = (doors, { number, measured, Inches, Feet, PoundsForce, Poun
   const status = () => {
     const s = c().state, { door, gate } = c();
     if (!on()) return ['Operators off', 'bad'];
-    if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : ['Closed, not locked', 'busy'];
+    if (s === 'closed') return doors.sim.doorsProved ? ['Closed and locked', ''] : doors.sim.run || m().z !== m().zTarget ? ['Closed, not locked', 'busy'] : ['Closed, and unlocked till the car runs', ''];
     if (s === 'opening') {
       const back = c().reopening ? 'Reopening' : 'Opening';
       return [!door.way ? 'Unlocking' : gate.way ? `${back}: gate` : `${back}: landing door`, 'busy'];

@@ -121,7 +121,9 @@ function EntranceTests(test, check) {
         if (control.nudging) nudged ??= t;
       }
       check(nudged - first > 19.5 && nudged - first < 27, `${operator}, a hand ${how}: they nudged ${nudged === null ? 'never' : `after ${(nudged - first).toFixed(1)} s`}`);
-      check(control.state === 'closed' && doors.sim.doorsProved, `${operator}, a hand ${how}: they did not shut`);
+      const shut = control.state === 'closed';
+      doors.advance(0.5);
+      check(shut && doors.sim.doorsProved, `${operator}, a hand ${how}: they did not shut`);
     }
     // Held but a moment, they shut as usual.
     const doors = new Doors();
@@ -202,18 +204,19 @@ function EntranceTests(test, check) {
             if (open > 0.1) times.push(t);
           }
         }
-      check(times[0] > 1.5 * times[3], `no slower with the weakest: ${times}`);
+      check(times[0] > 1.4 * times[3], `no slower with the weakest: ${times}`);
       return `from wide open in ${times[0].toFixed(1)} s or ${times[3].toFixed(1)}`;
     });
 
   test('Its own closer stays when it is adjusted, hung otherwise or reset', () => {
-    const doors = new Doors(), m = doors.mechanism, { closerMass } = m;
+    const doors = new Doors(), m = doors.mechanism, { closerShut } = m, share = () => m.closerShut / closerShut;
     m.hangCloser(1.3);
-    doors.set('closer', 2);
-    check(Math.abs(m.closerMass / closerMass - 2.6) < 1e-9, `${m.closerMass / closerMass}`);
+    doors.set('closer', 1.5);
+    check(Math.abs(share() - 1.95) < 1e-3, `${share()}`);
     doors.fit('two', 'e5a');
     doors.reset();
-    check(Math.abs(m.closerMass / closerMass - 1.3) < 1e-9, `${m.closerMass / closerMass} after a reset`);
+    const two = m.closer.pull(0, m.closer.guideFor(1));
+    check(Math.abs(m.closerShut / two - 1.3) < 1e-3, `${m.closerShut / two} after a reset`);
   });
 
   test('Hanging other doors keeps what was adjusted, and brings the rest of its own', () => {

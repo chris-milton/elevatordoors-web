@@ -83,6 +83,11 @@ function ShapeTests(test, check) {
       scene.pose(doors);
       look(doors.mechanism, doors);
     }
+    // With a retiring cam it is locked only for the car to run.
+    if (doors.mechanism.cam) {
+      doors.setRun(true);
+      for (let k = 0; k < 80; ++k) { doors.advance(1 / 60); scene.pose(doors); look(doors.mechanism, doors); }
+    }
     check(doors.mechanism.doorLock, 'the cycle did not finish locked');
     return frames;
   }
@@ -116,21 +121,6 @@ function ShapeTests(test, check) {
       }
     check(!leaks.length, leaks.join('; '));
     return `${solids} solids, ${triangles.toLocaleString('en-US')} triangles`;
-  });
-
-  test('A heavier closer has a longer weight, which hangs in its channel however far the door is open', () => {
-    for (const kind of kinds) {
-      const doors = show(kind), m = doors.mechanism, lengths = [];
-      for (const share of [Closers.Weakest, 1, Closers.Strongest]) for (const open of [0, kind.bumper]) {
-        m.hangCloser(share);
-        m.hatch[0] = open;
-        scene.pose(doors);
-        const [, down, , , , , , , , , , , , top] = scene.weight.local, { Half: H, Height } = Entrance;
-        lengths.push(-down);
-        check(top < Height + 0.12 && top + down > Height - 0.439 - kind.bumper, `${kind.name}, ${share}: from ${top} to ${top + down}`);
-      }
-      check([[0, Closers.Weakest], [2, 1], [4, Closers.Strongest]].every(([k, share]) => Math.abs(lengths[k] - 0.2 * share) < 1e-9), `${kind.name}: ${lengths}`);
-    }
   });
 
   test('Each jamb has its braille plate flat on it, within its edges and clear of every kind of door', () => {

@@ -5,7 +5,7 @@
 // seen from the car, y up, z from the landing toward the car.
 const Look = (() => {
   const { box, disc, discAt, lathe, circle, rect, hull, plate, tube, Shape } = Shapes;
-  const { cos, sin, PI } = Math;
+  const { cos, sin, PI, hypot } = Math;
 
   // ---- Materials. Those marked phantom can be shown see-through. ----
 
@@ -14,6 +14,7 @@ const Look = (() => {
   const VanePaint = { color: [0.02, 0.2, 0.55], rough: 0.32, metal: 0.1 };
   const Paint = {
     Zinc, Stainless, VanePaint,
+    SillSteel: { color: [0.36, 0.355, 0.35], metal: 0.9, rough: 0.42, pattern: 4 },
     Bright: { color: [0.78, 0.79, 0.8], metal: 1, rough: 0.2 },
     Aluminum: { color: [0.66, 0.67, 0.69], metal: 1, rough: 0.42 },
     CarStainless: { ...Stainless, phantom: true },
@@ -100,6 +101,34 @@ const Look = (() => {
   // Swung about an upright pin at x, z, its outer side toward the car.
   const swung = (part, x, y, z, turn) => { const c = cos(turn), s = sin(turn); part.local = [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x, y, z, 1]; };
 
+  // A fixed vane: one long channel of bent steel, from one edge to the other, its
+  // rounded tip toward the landing, and its ends drawn in to a lead.
+  const vane = ({ x0, x1, tip, r, back, half, taper, thick: t }) => {
+    const mid = (x0 + x1) / 2, web = back - t;
+    const bend = (x, from) => Array.from({ length: 6 }, (_, k) => { const a = PI * (from + 0.1 * k); return [x + r * cos(a), tip + r + r * sin(a)]; });
+    const channel = [[x0, web], ...bend(x0 + r, 1), ...bend(x1 - r, 1.5), [x1, web], [x1 - t, web], [x1 - t, tip + t], [x0 + t, tip + t], [x0 + t, web]];
+    const lead = (way) => {
+      // Drawn in toward the middle, and back, by the end.
+      const s = prism(channel, 0, taper, { bevel: 0.0003 });
+      s.map(([x, y, z]) => { const k = y / taper; return [mid + (x - mid) * (1 - 0.6 * k), way * (half + y), z + (web - z) * 0.45 * k]; }, ([a, b, c]) => [a, way * b, c]);
+      if (way < 0) for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
+      return s;
+    };
+    return [prism(channel, -half, half, { bevel: 0.0003 }), lead(1), lead(-1)];
+  };
+
+  // Shapes seen from the side: an outline up and deep, cut so thick across.
+  const sidePlate = (outline, x0, x1, options) => plate(outline, x0, x1, options).alongX();
+  const sideDisc = (y, z, r, x0, x1, options) => disc(r, x0, x1, options).alongX().move(0, y, z);
+  const sideHull = (circles, x0, x1, options) => sidePlate(hull(circles), x0, x1, options);
+  // Swung about a pin across: a positive turn takes its top toward the car.
+  const tilt = (part, x, y, z, turn) => { const c = cos(turn), s = sin(turn); part.local = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, x, y, z, 1]; };
+  // A shape a meter high, stretched from one point to another, both up and deep.
+  const span = (part, x, [y0, z0], [y1, z1]) => {
+    const dy = y1 - y0, dz = z1 - z0, l = hypot(dy, dz) || 1e-9;
+    part.local = [1, 0, 0, 0, 0, dy, dz, 0, 0, -dz / l, dy / l, 0, x, y0, z0, 1];
+  };
+
   // A hanger's plate: wide at its foot, narrower by the wheel.
   const hanger = (x, y0, y1, z0, z1, foot = 0.06, head = 0.042) =>
     plate([[x - foot, y0], [x + foot, y0], [x + foot, y0 + 0.05], [x + head, y0 + 0.095], [x + head, y1 - 0.012], [x + head - 0.012, y1],
@@ -148,5 +177,5 @@ const Look = (() => {
       return s.move(0, radius).turnZ(((i - (text.length - 1) / 2) * Advance * height) / radius);
     }));
 
-  return { Paint, Lit, lamp, at, runX, strut, wheel, sheave, prism, arc, sector, cone, swung, hanger, belt, letters, lettersRound };
+  return { Paint, Lit, lamp, at, runX, strut, wheel, sheave, prism, arc, sector, cone, swung, vane, sidePlate, sideDisc, sideHull, tilt, span, hanger, belt, letters, lettersRound };
 })();

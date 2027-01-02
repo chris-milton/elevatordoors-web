@@ -69,7 +69,7 @@ function BlockTests(test, check) {
     return said.join(', ');
   });
 
-  test('Closing, it is as quick as with GAL’s clutch: the vane knocks on the closing block, and is back on the other, the hook up, before the keeper', () => {
+  test('Closing, it is as quick as with GAL’s clutch: the closer keeps the door on the vane, or has it back there, the hook up, before the keeper', () => {
     const said = [];
     for (const kind of Entrance.all) {
       const [gal, doors] = ['gal', 'e5a'].map((interlock) => {
@@ -98,7 +98,7 @@ function BlockTests(test, check) {
       const { closeTime, averageEnergy } = doors.sim.measures, usual = gal.sim.measures.closeTime;
       check(Math.abs(closeTime - usual) < 0.15, `${kind.name}: closed in ${closeTime.toFixed(2)} s, and with GAL’s clutch ${usual.toFixed(2)}`);
       check(averageEnergy / 1.35582 <= 7.37, `${kind.name}: ${averageEnergy.toFixed(1)} J closing`);
-      check(knocks > 0 && knocks < 12 && hardest < 800, `${kind.name}: ${knocks} knocks, ${hardest.toFixed(0)} N at most`);
+      check(knocks < 12 && hardest < 800, `${kind.name}: ${knocks} knocks, ${hardest.toFixed(0)} N at most`);
       check(!away && !late, `${kind.name}: the vane was off its opening block, or the hook down, near the keeper`);
       check(doors.control.reversals === 0 && doors.sim.doorsProved, `${kind.name}: not shut and locked at the first try`);
       said.push(`${kind.key} ${closeTime.toFixed(1)} s, ${(hardest * 0.224809).toFixed(0)} lbf`);

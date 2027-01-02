@@ -15,6 +15,7 @@ const Doors = (() => {
     friction: ['mechanism', 0.3, 4],
     clutchCam: ['mechanism', -4, 4], lockingCam: ['mechanism', -0.0064, 0.0064],
     vaneSet: ['mechanism', -0.005, 0.005], blockStop: ['mechanism', -0.0006, 0.0055],
+    blockSet: ['mechanism', -0.006, 0.006], camSet: ['mechanism', -0.012, 0.001],
     highOpen: ['control', 15, 70], highClose: ['control', 8, 50], nudging: ['control', 3, 20],
     closeTorque: ['control', 0.3, Mechanism.RatedTorque],
     rollerStop: ['mechanism', -0.0025, 0.0065],
@@ -154,6 +155,11 @@ const Doors = (() => {
     }
     levelCar() {
       this.mechanism.setCarTarget(0);
+      this.wake();
+    }
+    // The car called to run, where it is: that lifts a retiring cam, and the door locks.
+    setRun(on) {
+      this.sim.run = on;
       this.wake();
     }
 

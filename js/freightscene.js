@@ -13,8 +13,8 @@
 const FreightScene = (() => {
   const F = Freight, In = 0.0254, { BiParting, RetiringCam } = F;
   const { box, disc, discAt, lathe, circle, rect, roundRect, hull, plate, tube, bolt, Shape } = Shapes;
-  const { Paint, Lit, lamp, at } = Look;
-  const { Zinc, Bright, Stainless, GrayPaint, Rubber, Brass, Casting, BlackSteel, Insulator, ChainSteel, MotorPaint, Galvanized, WhitePlastic, Block, Plaster, Tag, StopRed, Wood, DialFace, DialInk, Nylon, GrayCast } = Paint;
+  const { Paint, Lit, lamp, at, sidePlate, sideDisc, sideHull, tilt, span } = Look;
+  const { Zinc, Bright, Stainless, GrayPaint, Rubber, Brass, Casting, BlackSteel, Insulator, ChainSteel, MotorPaint, Galvanized, WhitePlastic, Block, Plaster, Tag, StopRed, Wood, DialFace, DialInk, Nylon, GrayCast, SillSteel } = Paint;
   const { cos, sin, asin, acos, PI, min, max, abs, hypot, round, sign } = Math;
   const clamp = (v, lo, hi) => min(max(v, lo), hi);
 
@@ -22,7 +22,6 @@ const FreightScene = (() => {
   const GateGray = { color: [0.13, 0.145, 0.125], rough: 0.5, pattern: 4 };
   const Mesh = { color: [0.3, 0.31, 0.31], metal: 0.6, rough: 0.5, pattern: 9 };
   const RailSteel = { color: [0.3, 0.31, 0.32], metal: 0.8, rough: 0.5, pattern: 4 };
-  const SillSteel = { color: [0.36, 0.355, 0.35], metal: 0.9, rough: 0.42, pattern: 4 };
   const BarPaint = { color: [0.1, 0.106, 0.115], rough: 0.5, pattern: 4 };
   const Glass = { color: [0.5, 0.62, 0.58], clear: 0.2 };
   const Concrete = { color: [0.27, 0.262, 0.25], rough: 0.88, pattern: 4 };
@@ -59,18 +58,8 @@ const FreightScene = (() => {
   const CamFace = Z.roller + RollerR - BiParting.Throw, CamPin = CamFace + 0.018, CamBack = CamPin + RetiringCam.Link * cos(RetiringCam.Dropped);
   const CamCrank = { y: 2.72, z: 0.262 };
 
-  // ---- Shapes seen from the side: an outline up and deep, cut so thick across. ----
+  // ---- Shapes. ----
 
-  const sidePlate = (outline, x0, x1, options) => plate(outline, x0, x1, options).alongX();
-  const sideDisc = (y, z, r, x0, x1, options) => disc(r, x0, x1, options).alongX().move(0, y, z);
-  const sideHull = (circles, x0, x1, options) => sidePlate(hull(circles), x0, x1, options);
-  // Swung about a pin across: a positive turn takes its top toward the car.
-  const tilt = (part, x, y, z, turn) => { const c = cos(turn), s = sin(turn); part.local = [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, x, y, z, 1]; };
-  // A shape a meter high, stretched from one point to another, both up and deep.
-  const span = (part, x, [y0, z0], [y1, z1]) => {
-    const dy = y1 - y0, dz = z1 - z0, l = hypot(dy, dz) || 1e-9;
-    part.local = [1, 0, 0, 0, 0, dy, dz, 0, 0, -dz / l, dy / l, 0, x, y0, z0, 1];
-  };
   // The same on the other side of the entrance.
   const both = (make) => [-1, 1].map(make);
   const across = (way, x0, y0, z0, x1, y1, z1, bevel) => box(way * x0, y0, z0, way * x1, y1, z1, bevel);
@@ -439,31 +428,10 @@ const FreightScene = (() => {
     // The retiring cam, outside the right rail: its face on two links, and the
     // motor that lifts it by a rod.
     buildCam() {
-      const still = new Part(this.car), x0 = 1.268, half = 0.02, C = RetiringCam;
+      this.cam = new CamParts(this.car, { x: LockX, y: RollerY, face: CamFace, crank: CamCrank });
       // The big bent bracket that holds it, off the gate's rail.
-      still.put(Galvanized, box(x0, RollerY - 0.24, CamBack + 0.012, LockX + 0.045, RollerY + 0.24, CamBack + 0.016), box(x0, RollerY - 0.24, Z.gate[1] + 0.01, x0 + 0.004, RollerY + 0.24, CamBack + 0.016));
-      still.put(GrayPaint, box(LockX - half, RollerY - 0.21, CamBack - 0.012, LockX - half + 0.004, RollerY + 0.2, CamBack + 0.012), box(LockX + half - 0.004, RollerY - 0.21, CamBack - 0.012, LockX + half, RollerY + 0.2, CamBack + 0.012));
-      const rest = CamBack - 0.0125 - (CamPin + C.Out + 0.004);
-      still.put(Rubber, disc(0.012, 0, max(0.006, rest)).move(LockX, RollerY - 0.04, CamPin + C.Out + 0.004));
-
-      const face = (this.camFace = new Part(this.car)), flat = C.Flat, end = flat + C.End;
-      const line = (d) => [[-end, CamFace + C.Slant + d], [-flat, CamFace + d], [flat, CamFace + d], [end, CamFace + C.Slant + d]];
-      face.put(SillSteel, sidePlate([...line(0).map(([y, z]) => [RollerY + y, z]), ...line(0.008).reverse().map(([y, z]) => [RollerY + y, z])], LockX - 0.025, LockX + 0.025, { bevel: 0.001 }));
-      face.put(GrayPaint, box(LockX - half + 0.005, RollerY - 0.2, CamFace + 0.008, LockX - half + 0.009, RollerY + 0.23, CamPin + 0.01), box(LockX + half - 0.009, RollerY - 0.2, CamFace + 0.008, LockX + half - 0.005, RollerY + 0.23, CamPin + 0.01));
-      this.camPins = [-0.16, 0.14];
-      this.camLinks = this.camPins.map(() => new Part(this.car).put(Zinc, sideHull([[0, 0, 0.0095], [0, -C.Link, 0.0095]], LockX - 0.008, LockX + 0.008)).put(Bright, sideDisc(0, 0, 0.005, LockX - half - 0.003, LockX + half + 0.003), sideDisc(0, -C.Link, 0.005, LockX - half + 0.002, LockX + half - 0.002)));
-
-      // The motor, its belt to the big wheel, and the crank on that.
-      const { y, z } = CamCrank;
-      still.put(GrayPaint, box(x0, y - 0.1, 0.216, x0 + 0.005, y + 0.25, z + 0.07), box(x0, y + 0.1, z - 0.06, x0 + 0.19, y + 0.106, z + 0.07), box(x0 + 0.06, y - 0.06, z - 0.05, x0 + 0.065, y + 0.1, z + 0.05));
-      still.put(MotorPaint, sideDisc(y + 0.19, z, 0.08, x0 + 0.045, x0 + 0.19, { bevel: 0.008, segments: 40 }), box(x0 + 0.07, y + 0.255, z - 0.045, x0 + 0.17, y + 0.315, z + 0.045, 0.002));
-      still.put(Zinc, sideDisc(y + 0.19, z, 0.02, x0 + 0.015, x0 + 0.035), sideDisc(y, z, 0.008, x0 + 0.005, LockX + 0.002));
-      still.put(Rubber, sidePlate(hull([[y + 0.19, z, 0.0235], [y, z, 0.0885]], 56), x0 + 0.02, x0 + 0.03, { holes: [hull([[y + 0.19, z, 0.0195], [y, z, 0.0845]], 56)] }));
-      const spokes = Array.from({ length: 4 }, (_, k) => circle(0.05 * cos((PI * k) / 2), 0.05 * sin((PI * k) / 2), 0.019));
-      this.crank = new Part(this.car).put(Casting, sidePlate(circle(0, 0, 0.084, 48), x0 + 0.018, x0 + 0.032, { holes: spokes })).put(Zinc, sideHull([[0, 0, 0.016], [-C.Lift, 0, 0.012]], LockX - 0.012, LockX - 0.004), sideDisc(-C.Lift, 0, 0.0055, LockX - 0.014, LockX + 0.01));
-      this.rod = new Part(this.car).put(Bright, box(-0.004, 0, -0.004, 0.004, 1, 0.004, 0.0005));
-      this.rodFoot = [RollerY + 0.215, CamPin];
-      face.put(Bright, sideDisc(...this.rodFoot, 0.006, LockX - 0.014, LockX + 0.014));
+      const x0 = LockX - CamParts.Motor;
+      new Part(this.car).put(Galvanized, box(x0, RollerY - 0.24, CamBack + 0.012, LockX + 0.045, RollerY + 0.24, CamBack + 0.016), box(x0, RollerY - 0.24, Z.gate[1] + 0.01, x0 + 0.004, RollerY + 0.24, CamBack + 0.016));
     }
 
     // What may stand in the doorway: a loaded pallet, or a force gauge on a post
@@ -550,13 +518,7 @@ const FreightScene = (() => {
       // The counterweight's cam lets the switch's lever out within 2 in. of the top.
       tilt(this.gateLever, ...this.gateLeverAt, clamp((down - 0.02) / 0.03, 0, 1) * 0.16 - 0.16);
 
-      // The retiring cam, and the crank and rod that lift it.
-      this.camFace.at(0, cam.rise, cam.back);
-      this.camLinks.forEach((part, k) => tilt(part, 0, RollerY + this.camPins[k] - RetiringCam.Link * sin(RetiringCam.Dropped), CamBack, cam.angle));
-      const turn = acos(clamp(1 - cam.rise / RetiringCam.Lift, -1, 1));
-      tilt(this.crank, 0, CamCrank.y, CamCrank.z, turn);
-      const r = RetiringCam.Lift;
-      span(this.rod, LockX, [this.rodFoot[0] + cam.rise, this.rodFoot[1] + cam.back], [CamCrank.y - r * cos(turn), CamCrank.z - r * sin(turn)]);
+      this.cam.pose(cam);
       this.cab.pose(eye, { cab, phantom }, c);
 
       // The lamps and contacts.

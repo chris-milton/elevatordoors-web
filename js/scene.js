@@ -66,7 +66,7 @@ const Scene = (() => {
     vane: { back: 0.0605, taper: 0.026 },
   };
 
-  const CloserSheave = 0.022, HatchSheaveX = 1.12, SheaveRadius = 0.02;
+  const HatchSheaveX = 1.12, SheaveRadius = 0.02;
   // Two-speed doors: how far behind the fast panels the slow ones run, how far
   // they lap, and about the slow panel's leading edge the sheaves of the cable
   // that relates them. One run of it is clipped to the fast panel, and the
@@ -115,6 +115,7 @@ const Scene = (() => {
       // The MONXT comes with its own clutch and interlocks.
       this.belt = operator === 'monxt';
       this.gal = interlock === 'gal' && !this.belt;
+      const solid = interlock === 'block' && !this.belt;
       this.root = new Part();
       this.lamps = {};
       const mechanism = new Mechanism();
@@ -127,13 +128,16 @@ const Scene = (() => {
       this.slow = kind.side && kind.panels > 1;
       this.behind = this.slow ? SlowBehind : 0;
       this.slowAt = kind.strike + kind.width - SlowLap;
-      // The ends of the hoistway door's track, and its closer beyond.
+      // The ends of the hoistway door's track, and its header's beyond.
       this.track = kind.side ? [kind.strike - 0.05, kind.strike + kind.bumper + kind.width + (this.slow ? 0.06 : 0.03)] : [-1.16, 1.16];
-      this.closerX = kind.side ? this.track[1] + 0.055 : 1.19;
-      this.wall = kind.side ? [kind.strike - 0.62, this.closerX + 0.3] : [-1.5, 1.5];
+      this.headerEnd = kind.side ? this.track[1] + 0.055 : 1.19;
+      // Farther to the side where the lock's roller and its cam are beyond the doors.
+      const far = solid ? 0.16 : 0;
+      this.wall = kind.side ? [kind.strike - 0.62 - far, this.headerEnd + 0.3] : [-1.5 - far, 1.5];
       this.buildLanding();
       this.buildHoistwayDoor();
       if (this.gal) this.buildInterlock();
+      else if (solid) this.block = new BlockParts(this);
       else if (!this.belt) this.buildDriveBlocks();
       this.buildCar();
       if (this.belt) this.monxt = new Monxt(this);
@@ -189,8 +193,8 @@ const Scene = (() => {
     // the relating cable that drives the one without the interlock, and the
     // closer.
     buildHoistwayDoor() {
-      const { LinkX } = this.places, { kind, slow, behind, strike: S, closerX: CloserX } = this, PW = kind.width;
-      const [t0, t1] = this.track, [x0, x1] = kind.side ? [S - 0.1, CloserX + 0.08] : [-1.27, 1.27];
+      const { LinkX } = this.places, { kind, slow, behind, strike: S, headerEnd: HeaderEnd } = this, PW = kind.width;
+      const [t0, t1] = this.track, [x0, x1] = kind.side ? [S - 0.1, HeaderEnd + 0.08] : [-1.27, 1.27];
       const header = new Part(this.root);
       header.put(HeaderPaint, box(x0, Hd + 0.075, -0.074 - behind, x1, Hd + 0.36, -0.068 - behind), box(x0, Hd + 0.354, -0.074 - behind, x1, Hd + 0.36, -0.03),
                  box(x0, Hd + 0.075, -0.074 - behind, x1, Hd + 0.081, -0.05 - behind));
@@ -207,19 +211,6 @@ const Scene = (() => {
           header.put(Zinc, bolt(x, cy, Z.hatchCable + 0.006, 0.006), discAt(x, cy, 0.005, -0.068, -0.04));
         }
       }
-
-      // The closer: a sash weight in an open channel at the end of the
-      // header, on a cable over a sheave to the leading panel. It is as long as it is heavy.
-      const sheaveY = Hd + 0.12, cz = -0.02, foot = Hd - 0.439 - kind.bumper;
-      header.put(HeaderPaint, box(CloserX - 0.03, Hd + 0.08, -0.05, CloserX + 0.055, sheaveY + 0.03, -0.044));
-      header.put(Zinc, box(CloserX + 0.002, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, -0.044), box(CloserX + 0.002, foot, -0.046, CloserX + 0.004, sheaveY - 0.03, 0.004),
-                 box(CloserX + 0.044, foot, -0.046, CloserX + 0.046, sheaveY - 0.03, 0.004), box(CloserX + 0.002, foot - 0.002, -0.046, CloserX + 0.046, foot, 0.004));
-      header.put(Nylon, at(sheave(CloserSheave, cz), CloserX, sheaveY));
-      header.put(Zinc, bolt(CloserX, sheaveY, cz + 0.006, 0.006), discAt(CloserX, sheaveY, 0.005, -0.046, cz));
-      this.weight = new Part(header);
-      this.weight.put(GrayPaint, disc(0.0155, 0, 0.2, { bevel: 0.003 }).map(([x, y, l]) => [x, y, l / 0.2]).alongX().move(0, 0, cz));
-      this.weightCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
-      this.closerCable = new Part(header).put(Zinc, strut(0.0012, cz - 0.0012, cz + 0.0012));
 
       this.hatch = Array.from({ length: kind.panels }, (_, i) => {
         const way = i === 1 && !kind.side ? -1 : 1, along = (from) => way * from, trailing = i === 1 && slow, back = trailing ? behind : 0;
@@ -252,7 +243,7 @@ const Scene = (() => {
         return panel;
       });
       const lead = this.hatch[0];
-      lead.put(Zinc, box(PW - 0.05, Hd + 0.1, -0.0214, PW - 0.02, Hd + 0.147, -0.0034), box(PW - 0.05, Hd - 0.03, -0.0034, PW - 0.02, Hd + 0.147, 0.0006));
+      this.closer = new CloserParts(this.root, Mechanism.closerOf(kind), { across: S, lead, slow: this.hatch[1], slowEdge: this.slowAt - S, slowBack: -behind, slowWide: PW });
       if (slow) {
         // The cable about the slow panel: clipped to the fast one, and held to
         // the header.
@@ -412,6 +403,7 @@ const Scene = (() => {
       }
 
       if (this.gal) this.buildClutch(car, door);
+      else if (this.block) this.block.buildCar(car, door);
       else this.buildVane(door);
     }
 
@@ -689,19 +681,10 @@ const Scene = (() => {
     // steel, its ends drawn in to a lead, on a bar bolted through slots to an
     // angle that stands off the door, clear of the drive arm.
     buildVane(door) {
-      const x0 = B.VaneIn, x1 = B.VaneOut, tip = B.VaneTip, r = B.VaneRound, { back, taper } = E5.vane, half = B.VaneHalf, mid = (x0 + x1) / 2, t = 0.0028, web = back - t;
-      const bend = (x, from) => Array.from({ length: 6 }, (_, k) => { const a = PI * (from + 0.1 * k); return [x + r * cos(a), tip + r + r * sin(a)]; });
-      const channel = [[x0, web], ...bend(x0 + r, 1), ...bend(x1 - r, 1.5), [x1, web], [x1 - t, web], [x1 - t, tip + t], [x0 + t, tip + t], [x0 + t, web]];
-      const lead = (way) => {
-        // Drawn in toward the middle, and back, by the end.
-        const s = prism(channel, 0, taper, { bevel: 0.0003 });
-        s.map(([x, y, z]) => { const k = y / taper; return [mid + (x - mid) * (1 - 0.6 * k), way * (half + y), z + (web - z) * 0.45 * k]; }, ([a, b, c]) => [a, way * b, c]);
-        if (way < 0) for (let k = 0; k < s.faces.length; k += 3) [s.faces[k + 1], s.faces[k + 2]] = [s.faces[k + 2], s.faces[k + 1]];
-        return s;
-      };
+      const x0 = B.VaneIn, x1 = B.VaneOut, { back, taper } = E5.vane, half = B.VaneHalf, mid = (x0 + x1) / 2, t = 0.0028, web = back - t;
       const y0 = BlockY - half + 0.028, y1 = Hd - 0.012, ear = 0.017, top = half + taper, end = 0.4 * (x1 - mid);
       const vane = (this.vane = new Part(door).at(0, BlockY));
-      vane.put(Stainless, prism(channel, -half, half, { bevel: 0.0003 }), lead(1), lead(-1),
+      vane.put(Stainless, ...Look.vane({ x0, x1, tip: B.VaneTip, r: B.VaneRound, back, half, taper, thick: t }),
                plate([[x0 - ear, y0 - BlockY + 0.004], [x1 + ear, y0 - BlockY + 0.004], [x1 + ear, y1 - BlockY - 0.012], [x1, y1 - BlockY], [x1, half], [mid + end, top], [mid - end, top], [x0, half], [x0, y1 - BlockY], [x0 - ear, y1 - BlockY - 0.012]], web, back));
 
       const z1 = Z.carDoor[0], leg = x0 - ear - 0.009, angle = new Part(door);
@@ -769,7 +752,7 @@ const Scene = (() => {
 
     // Everything where the mechanism has it.
     pose(doors, { walls = true, eye = [0, 1.5, 7], ...shown } = {}) {
-      const m = doors.mechanism, c = doors.control, { kind, strike: S } = this, PW = kind.width, CloserX = this.closerX;
+      const m = doors.mechanism, c = doors.control, { kind, strike: S } = this, PW = kind.width;
       const xh = m.hatch[0], xc = m.car[0], z = m.z;
       this.walls.visible = walls;
 
@@ -777,16 +760,14 @@ const Scene = (() => {
       const other = (x) => (kind.side ? this.slowAt + x : -x);
       this.hatch[0].at(S + xh, 0);
       this.hatch[1]?.at(other(m.hatch[1]), 0);
-      const weightTop = Hd - 0.079 - kind.bumper + xh, sheaveY = Hd + 0.12;
-      this.weight.stretch([CloserX + CloserSheave, weightTop, 0], [CloserX + CloserSheave, weightTop - clamp((0.2 * m.closerMass) / Mechanism.CloserMass, 0.02, 0.33)]);
-      this.weightCable.stretch([CloserX + CloserSheave, sheaveY, 0], [CloserX + CloserSheave, weightTop]);
-      this.closerCable.stretch([S + xh + PW - 0.03, sheaveY + CloserSheave, 0], [CloserX, sheaveY + CloserSheave]);
+      this.closer.pose(xh, m.hatch[1], m.closerGuide);
       this.key.at(...this.keyAt, 0, m.key ? -0.7 : 0);
       this.dropKey.visible = m.key;
       this.grit.visible = m.settings.debris;
 
       if (this.grease) this.grease.visible = m.settings.stickyLock;
       if (this.gal) this.poseInterlock(m);
+      else if (this.block) this.block.pose(m);
       else if (!this.belt) this.poseDriveBlocks(m);
 
       // The car, its door and its cab.
@@ -926,7 +907,7 @@ const Scene = (() => {
       if (this.belt) this.monxt.labels(add, m, { close, fromCar, hidden });
       if (!close) {
         this.movfr?.labels(add, m, { close, fromCar });
-        add('closer', this.closerX + CloserSheave, Hd - 0.18 - kind.bumper + m.hatch[0], 0);
+        this.closer.labels(add, m.hatch[0], m.hatch[1], m.closerGuide, { close: false });
         if (slow) {
           add('car door, fast panel', xc + 0.08, 0.62 + z, 0.157, 'car');
           add('car door, slow panel', slowCar + PW - 0.08, 0.5 + z, 0.157 + behind, 'car');
@@ -941,6 +922,11 @@ const Scene = (() => {
         if (cab) this.cab.labels(add, z);
       }
       if (this.belt) return out;
+      if (this.block) {
+        if (close) this.movfr.labels(add, m, { close, fromCar });
+        this.block.labels(add, m, { close, hidden });
+        return out;
+      }
       if (!this.gal) return this.blockLabels(out, add, m, { close, fromCar, hidden });
       const hub = HubX + xc, level = z + RollerY, bracket = LockPivot[0] + xc;
       if (m.reaching && !hidden) {
@@ -1020,6 +1006,7 @@ const Scene = (() => {
     // track hides from any higher.
     get interlockView() {
       if (this.belt) return [[this.strike + Monxt.HubX - 0.05, Monxt.HubY + 0.04, 0.05], 0.95, 0.3, -0.16];
+      if (this.block) return this.block.view;
       return this.gal ? [[this.strike + 0.24, this.places.RollerY + 0.21, 0.06], 1.45] : [[this.strike + 0.12, BlockY + 0.01, 0.03], 0.62, -0.25, -0.45];
     }
 

@@ -28,6 +28,8 @@ const Entrance = (() => {
       // How far a forearm in the doorway, and a force gauge, keep each leading
       // edge from where it stands shut.
       hand: 0.05, gauge: Half / 2,
+      // The hoistway door's closer: its arm and top link, and where on the leading panel.
+      closer: { arm: 1.0668, link: 0.3048, at: 0.381 },
       control: {},
     },
     single: {
@@ -35,14 +37,17 @@ const Entrance = (() => {
       travel: Opening + 0.0127, bumper: Opening + 0.008, width: Opening + Lap,
       carPanel: 62.0, hatchPanel: 75.0, arms: ['side'], ratio: 1,
       hand: 0.1, gauge: Half,
-      control: { highOpen: 32, openDecel: 48, highClose: 15, closeTorque: 1.05 },
+      closer: { arm: 1.3208, link: 0.3048, at: 0.8128 },
+      control: { highOpen: 32, openDecel: 48, highClose: 15, closeTorque: 0.92 },
     },
     two: {
       name: 'Two-speed', side: true, panels: 2, strike: -Half,
       travel: Opening + 0.0127, bumper: Opening + 0.008, width: Half + Lap,
       carPanel: 34.0, hatchPanel: 41.0, arms: ['side'], ratio: 2,
       hand: 0.1, gauge: Half,
-      control: { highOpen: 32, openDecel: 48, highClose: 18, closeTorque: 1.1 },
+      // Its arm has the slow panel too, by a link from its middle.
+      closer: { arm: 1.3208, link: 0.2667, at: 0.3556, slow: { at: 1.1535 } },
+      control: { highOpen: 32, openDecel: 48, highClose: 18, closeTorque: 1.06 },
     },
   };
   for (const [key, kind] of Object.entries(kinds)) {

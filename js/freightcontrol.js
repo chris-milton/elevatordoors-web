@@ -6,8 +6,9 @@
 // Opening, the cam is let fall, which unlocks the landing door; that opens, and
 // once it is two thirds open the gate follows. Closing, a buzzer sounds first
 // for five seconds and goes on till the landing door is shut; the gate closes,
-// and once it is two thirds shut the landing door follows. Then the cam is
-// lifted, and the interlock goes home. The elevator code asks for all of that
+// and once it is two thirds shut the landing door follows. The cam stays down, and
+// that door unlocked, till the car is called to run: then it is lifted, and the
+// interlock goes home. The elevator code asks for all of that but the cam's part
 // where doors close by themselves. Kept closing by a hand on the button they
 // need neither the wait nor the turns, but let go of it and they open again.
 //
@@ -52,13 +53,13 @@ const FreightControl = (() => {
     }
     configure(settings) { this.settings = { ...settings }; }
 
-    // Shut and locked, a close called for, the cam lifted.
+    // Shut, a close called for, the cam down.
     reset() {
       this.request = 'close';
       this.state = 'closed';  // closed, opening, open, closing, stalled, stranded or off
       this.door = this.fresh();
       this.gate = this.fresh();
-      this.cam = true;
+      this.cam = false;
       this.buzzer = false;
       this.warned = this.dwell = this.blocked = this.unlocking = 0;
       this.nudging = this.reopen = this.reopening = false;
@@ -79,9 +80,10 @@ const FreightControl = (() => {
     }
 
     // What the board can tell: how far along the encoders say each is, what the
-    // contacts say, whether the light curtain is broken, and whether the car is
-    // at the landing: only there has the landing door's motor its power.
-    update(dt, { door, gate, closed, locked, gateClosed, blocked, here = true }, power) {
+    // contacts say, whether the light curtain is broken, whether the car is at the
+    // landing: only there has the landing door's motor its power; and whether the car
+    // is called to run, or running.
+    update(dt, { door, gate, closed, locked, gateClosed, blocked, here = true, run = false }, power) {
       const s = this.settings;
       this.door.at = door;
       this.gate.at = gate;
@@ -105,7 +107,7 @@ const FreightControl = (() => {
       switch (this.state) {
         case 'closed':
           doorWay = gateWay = -1;
-          this.cam = closed && gateClosed;
+          this.cam = run && closed && gateClosed;
           if (this.request === 'open') this.enter('opening');
           // Pulled open from the landing.
           else if (door > Ajar) this.enter(here ? 'closing' : 'stranded');
@@ -155,7 +157,8 @@ const FreightControl = (() => {
           break;
         }
         case 'stalled':
-          this.cam = false;
+          // One that never opened is still shut, and the car may be sent off.
+          this.cam = run && closed && gateClosed;
           if (this.request !== 'open') this.enter('closing');
           break;
         // The landing door open and the car gone: nothing there closes it.
@@ -231,7 +234,7 @@ const FreightControl = (() => {
 })();
 
 // The freight entrance and its controller run together, and what a mechanic
-// would time of each cycle: how long it takes to open, and to close and lock,
+// would time of each cycle: how long it takes to open, and to close,
 // how fast each section and the gate closed on the average, which the elevator
 // code sets limits to, and how far along the one was when the other started.
 class FreightSimulation {
@@ -250,6 +253,7 @@ class FreightSimulation {
     this.mechanism.reset();
     this.control.reset();
     this.power = true;
+    this.run = false;  // the car called to run, for as long as that is so
     this.measures = { openTime: -1, closeTime: -1, doorSpeed: -1, gateSpeed: -1, doorWaited: -1, gateWaited: -1, gaugeForce: 0 };
     this.needle = this.needlePeak = 0;
     this.began = { open: -1, close: -1, door: -1, gate: -1 };
@@ -268,6 +272,7 @@ class FreightSimulation {
     const { mechanism: m, control: c } = this, was = c.state;
     const drive = c.update(dt, {
       door: m.landing.share, gate: m.gate.share, closed: m.doorClosed, locked: m.doorLock, gateClosed: m.gateSwitch, blocked: m.obstructionIn, here: m.inZone,
+      run: this.run || m.z !== m.zTarget,
     }, this.power);
     m.step(dt, drive);
     this.watch(was, dt);
@@ -307,7 +312,7 @@ class FreightSimulation {
         v.doorSpeed = Freight.Travel / (t - began.door);
         began.door = -1;
       }
-      if (m.doorsProved) {
+      if (m.doorsShut) {
         v.closeTime = t - began.close;
         began.close = -1;
       }

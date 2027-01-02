@@ -36,6 +36,7 @@ class Simulation {
     this.mechanism.reset();
     this.control.reset();
     this.power = true;
+    this.run = false;  // the car called to run, for as long as that is so
     // The last cycle's measurements, negative where there is none.
     this.measures = {
       openTime: -1, closeTime: -1, averageSpeed: -1, averageEnergy: -1, peakEnergy: -1,
@@ -62,8 +63,9 @@ class Simulation {
   step(dt) {
     const m = this.mechanism;
     const before = this.control.state;
-    // The light curtain's beams cross the car door's opening.
-    const drive = this.control.update(dt, m.operatorShare, m.obstructionIn, this.power);
+    // The light curtain's beams cross the car door's opening. The last is the switch
+    // a retiring cam works.
+    const drive = this.control.update(dt, m.operatorShare, m.obstructionIn, this.power, !m.cam || m.cam.dropped, this.run || m.z !== m.zTarget);
     m.step(dt, drive);
     this.watch(before, dt);
   }
@@ -118,8 +120,9 @@ class Simulation {
         if (x <= Simulation.CodeMargin) this.zoneEnd = t;
       }
     }
-    // The close counts once the door lock makes.
-    if (this.closeStart >= 0 && now === 'closed' && m.doorLock) {
+    // The close counts once the door lock makes, or, where that waits for the car to run,
+    // once they are shut.
+    if (this.closeStart >= 0 && now === 'closed' && (m.cam ? m.doorsShut : m.doorLock)) {
       measures.closeTime = t - this.closeStart;
       if (this.zoneStart >= 0 && this.zoneEnd > this.zoneStart) {
         const v = (CarOpen - 2 * Simulation.CodeMargin) / (this.zoneEnd - this.zoneStart);

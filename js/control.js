@@ -68,6 +68,7 @@ const Control = (() => {
         if (!this.started || was === this.started[name]) this.settings[name] = defaults[name];
       this.started = defaults;
       this.cams = this.constructor.camsFor(mechanism);
+      this.retires = !!mechanism.cam;
       this.reset();
     }
 
@@ -85,6 +86,11 @@ const Control = (() => {
       this.zone = 'DCL';
       this.frequency = this.target = this.fraction = 0;
       this.nudging = this.reopen = this.reopening = false;
+      // With a retiring cam on the car, whether its motor is fed, to hold it away from
+      // the lock, which is only while the car runs; and whether the operator is waiting
+      // for it to come down.
+      this.cam = false;
+      this.waiting = false;
       this.dwell = this.blocked = this.stall = this.stallMark = 0;
       this.reversals = this.stalls = 0;
     }
@@ -132,8 +138,9 @@ const Control = (() => {
     }
 
     // Runs the board on for this long, and returns what the drive feeds the
-    // motor.
-    update(dt, fraction, obstructed, power) {
+    // motor. A retiring cam works a switch as it comes all the way down, and is lifted
+    // only for the car to run.
+    update(dt, fraction, obstructed, power, dropped = true, run = false) {
       const s = this.settings;
       this.fraction = fraction;
       this.reopen = obstructed && s.lightCurtain;
@@ -142,7 +149,8 @@ const Control = (() => {
         this.state = 'off';
         this.frequency = this.target = 0;
         this.nudging = this.reopening = false;
-        return { frequency: 0, torqueLimit: 0, on: false };
+        this.cam = this.waiting = false;
+        return { frequency: 0, torqueLimit: 0, on: false, cam: false };
       }
       if (this.state === 'off') {
         // Power back: on toward whatever is called for.
@@ -207,9 +215,13 @@ const Control = (() => {
           break;
       }
 
-      this.target = this.speedFor();
+      // The cam is lifted, the doors shut, as the car is to run, and let down when it has
+      // stopped. The doors don't open before it is.
+      this.cam = this.retires && run && this.state === 'closed';
+      this.waiting = this.retires && this.state === 'opening' && this.closeLimit && !dropped;
+      this.target = this.waiting ? -this.settings.hold : this.speedFor();
       this.frequency = this.ramped(dt);
-      return { frequency: this.frequency, torqueLimit: this.torqueLimit(), on: true };
+      return { frequency: this.frequency, torqueLimit: this.torqueLimit(), on: true, cam: this.cam };
     }
 
     // The speed for the zone the cams show.
