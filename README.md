@@ -33,6 +33,7 @@ On the freight entrance only the cab is see-through. The gate is wire mesh, whic
   - Center opening: two panels parting from the middle.
   - Single slide: one wide panel, shutting against a strike jamb.
   - Two-speed: a fast panel, and a slow one behind it that a relating cable takes along at half the speed.
+  - Each leading panel has a sight guard bolted down its edge, a strip that stands out toward the car door, so that the hoistway isn’t seen between the two.
   - Both jambs have a plate with the floor, raised and in braille, and the star of a main landing, sized and placed by the [2010 ADA Standards](https://www.access-board.gov/ada/chapter/ch04/#407-2-3-hoistway-signs).
 - **The GAL MOVFR operator:**
   - The motor turns the intermediate shaft by V-belt, and that turns the drive pulley by roller chain, each 6 to 1.

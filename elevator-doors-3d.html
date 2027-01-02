@@ -4683,6 +4683,35 @@ const JambPlate = (() => {
 <script>
 'use strict';
 
+// The sight guard of a sliding hoistway door: a strip of sheet metal bolted down its leading
+// edge, on the hoistway's side, which stands out toward the car's door. With the doors part
+// open it is what is seen between the two of them, where the hoistway would be otherwise.
+//
+// It is an angle with its edge turned over. One side lies on the door, held by bolts through
+// slots, by which it is set in or out; the other ends just short of the line that the car's
+// sill goes by.
+const SightGuard = (() => {
+  const { plate, box, rect, roundRect, bolt } = Shapes;
+  const Sheet = 0.0015, Edge = 0.003, Wide = 0.036, Lip = 0.011, Out = 0.04;
+  const Bolts = { across: 0.0215, end: 0.07, apart: 0.5, r: 0.0042 }, Slot = { half: 0.009, high: 0.0034 };
+
+  // On a door's part with its leading edge at x = 0, the door going from there to `way`, and
+  // its face toward the car at z = 0: from one height to the other, on something so thick.
+  const put = (part, { way = 1, from, to, on = 0, paint, bolts }) => {
+    const across = (a, b) => [Math.min(way * a, way * b), Math.max(way * a, way * b)], n = Math.ceil((to - from - 2 * Bolts.end) / Bolts.apart);
+    const at = Array.from({ length: n + 1 }, (_, k) => from + Bolts.end + (k * (to - from - 2 * Bolts.end)) / n), x = way * Bolts.across;
+    const [f0, f1] = across(Edge, Wide), [w0, w1] = across(Edge, Edge + Sheet), [l0, l1] = across(Edge, Lip);
+    part.put(paint, plate(rect(f0, from, f1, to), on, on + Sheet, { bevel: 0.0003, holes: at.map((y) => roundRect(x - Slot.half, y - Slot.high, x + Slot.half, y + Slot.high, Slot.high - 0.0002, 4)) }),
+             box(w0, from, on, w1, to, Out, 0.0003), box(l0, from, Out - Sheet, l1, to, Out, 0.0003));
+    return part.put(bolts, ...at.map((y) => bolt(x, y, on + Sheet, Bolts.r)));
+  };
+
+  return { put, Out, Edge, Wide };
+})();
+</script>
+<script>
+'use strict';
+
 // A spring closer drawn (springcloser.js), part by part as in its maker's list: the base
 // with its yoke, the arm, of two bars with the links between them, the top link and its
 // bracket on the door, the spring on its rod, and the guide the rod goes through. On
@@ -6892,6 +6921,8 @@ const Scene = (() => {
   const SlowBehind = 0.054, SlowLap = 0.028;
   // The car door's hangers, behind its panels, begin over the transom's lip.
   const HangerFoot = Hd + Cab.Lip + 0.004;
+  // The sight guard ends under whatever interlock the door has.
+  const GuardTop = Hd - 0.064;
   const Relating = { sheaves: [0.0127, H + 0.0254 + 0.059], y: Hd + 0.07, clip: 0.017, anchor: 43.7 * In };
 
   // ---- How deep they stand. ----
@@ -7030,6 +7061,7 @@ const Scene = (() => {
         }
       }
 
+      this.guards = [];
       this.hatch = Array.from({ length: kind.panels }, (_, i) => {
         const way = i === 1 && !kind.side ? -1 : 1, along = (from) => way * from, trailing = i === 1 && slow, back = trailing ? behind : 0;
         const panel = new Part(this.root), door = new Part(panel).at(0, 0, -back);
@@ -7039,9 +7071,11 @@ const Scene = (() => {
         door.put(Stainless, box(a, 0.006, z0, b, Top, z0 + 0.002));
         door.put(Rubber, box(along(0), 0.01, z0 + 0.005, a, Top, z1 - 0.005, 0.0015));
         if (slow && !trailing) door.put(Stainless, box(PW - 0.003, 0.01, Z.hatchReturn, PW, Top, z0 + 0.001));
-        // A stiffener down the leading edge, and the gibs in the sill.
+        // A stiffener down the leading edge, with the sight guard on it up to the interlock,
+        // and the gibs in the sill.
         door.put(DoorPaint, box(along(0.008), 0.03, z1, along(0.034), Hd - 0.02, z1 + 0.0025));
-        for (const y of [0.25, 0.8, 1.35, 1.9]) door.put(Zinc, at(disc(0.0035, 0, 0.002, { segments: 16 }), along(0.021), y, z1 + 0.0025));
+        if (!trailing) this.guards[i] = SightGuard.put(new Part(door), { way, from: 0.012, to: GuardTop, on: z1 + 0.0025, paint: Stainless, bolts: Zinc });
+        else for (const y of [0.25, 0.8, 1.35, 1.9]) door.put(Zinc, at(disc(0.0035, 0, 0.002, { segments: 16 }), along(0.021), y, z1 + 0.0025));
         for (const x of [0.09, PW - 0.09]) door.put(Nylon, box(along(x - 0.03), -0.012, -0.0205, along(x + 0.03), 0.01, -0.0115));
         // The leading panel's inner one stands farther out, clear of the lock
         // box, or of the E5A, or behind the MONXT's roller release.
@@ -7737,6 +7771,7 @@ const Scene = (() => {
           add('car door', -m.car[1] - PW + 0.08, 0.62 + z, 0.157, 'car');
           add('hoistway door', -m.hatch[1] - PW + 0.05, 0.32, 0);
         }
+        add('sight guard', kind.side ? xh + SightGuard.Edge : -m.hatch[1] - SightGuard.Edge, 1.12, SightGuard.Out);
         if (cab) this.cab.labels(add, z);
       }
       if (this.belt) return out;

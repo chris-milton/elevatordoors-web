@@ -160,6 +160,52 @@ function ShapeTests(test, check) {
     return `vanes overlap the rollers by ${room.join(', ')}`;
   });
 
+  test('The sight guard goes with each leading panel, short of the car’s sill, and nothing comes near it whatever locks the door', () => {
+    const { Out, Edge, Wide } = SightGuard, Least = 0.002, room = [];
+    const boxes = new Map(), ends = (shape) => {
+      if (!boxes.has(shape)) boxes.set(shape, [0, 1, 2].map((axis) => shape.points.reduce(([lo, hi], v, i) => (i % 3 === axis ? [Math.min(lo, v), Math.max(hi, v)] : [lo, hi]), [Infinity, -Infinity])));
+      return boxes.get(shape);
+    };
+    for (const kind of kinds) for (const what of fittings) {
+      const doors = show(kind, what), name = `${kind.key} ${what}`, leads = kind.side ? [0] : [0, 1];
+      const guard = (i) => corners(scene.guards[i], [Look.Paint.Stainless]);
+      const [from, to] = [least(guard(0), 1), most(guard(0), 1)];
+      check(Math.abs(most(guard(0), 2) - Out) < 1e-6 && 0.05 - Out > 0.008, `${name}: it ends at ${mm(most(guard(0), 2))}, the car’s sill being at 50`);
+      check(from > 0.005 && from < 0.02 && to > 0.96 * Entrance.Height, `${name}: from ${mm(from)} up to ${mm(to)}`);
+      check(scene.guards.length === leads.length, `${name}: ${scene.guards.length} guards`);
+      // What of the scene gets into the room it takes, with a little to spare; of the car
+      // at whatever height it is.
+      const look = () => {
+        const all = everywhere(), mine = new Set(), car = new Set(), add = (set) => (p) => { set.add(p); p.children.forEach(add(set)); };
+        add(car)(scene.car);
+        for (const part of all.keys()) if (!part.visible) add(mine)(part);
+        for (const i of leads) {
+          const way = i ? -1 : 1, edge = (kind.side ? scene.strike : 0) + way * doors.mechanism.hatch[i], of = guard(i).map((p) => way * (p[0] - edge));
+          check(Math.abs(Math.min(...of) - Edge) < 1e-6 && Math.abs(Math.max(...of) - Wide) < 1e-6, `${name}: the guard is not with its panel`);
+          mine.add(scene.hatch[i].children[0]).add(scene.guards[i]);
+          const lo = [Edge - Least, from - Least, 0.004], hi = [Wide + Least, to + Least, Out + Least];
+          const clear = (list, any) => [0, 1, 2].some((a) => !(any && a === 1) && (Math.max(...list.map((p) => p[a])) < lo[a] || Math.min(...list.map((p) => p[a])) > hi[a]));
+          for (const [part, world] of all) {
+            if (mine.has(part) || part === scene.hand || part === scene.gauge) continue;
+            const placed = (p) => { const q = Matrix.apply(world, p); return [way * (q[0] - edge), q[1], q[2]]; };
+            for (const [material, shape] of part.shapes) {
+              if (material.ink || !shape.points.length) continue;
+              const [x, y, z] = ends(shape), any = car.has(part);
+              if (clear(Array.from({ length: 8 }, (_, k) => placed([x[k & 1], y[(k >> 1) & 1], z[k >> 2]])), any)) continue;
+              const at = (k) => placed(shape.points.slice(3 * shape.faces[k], 3 * shape.faces[k] + 3));
+              for (let f = 0; f < shape.faces.length; f += 3) check(clear([at(f), at(f + 1), at(f + 2)], any), `${name}: ${any ? 'the car' : 'something'} is in its way at ${at(f).map(mm)}, the door ${mm(doors.mechanism.hatch[i])} open`);
+            }
+          }
+        }
+      };
+      look();
+      doors.cycle();
+      for (let n = 0; n < 24; ++n) { doors.advance(n < 12 ? 0.3 : 0.5); scene.pose(doors); look(); }
+      room.push(name);
+    }
+    return `${room.length} doors, from the sill to ${mm(Entrance.Height - 0.064)}`;
+  });
+
   test('With the E5A too the car passes a landing: blocks short of its sill, the vane between them and short of the landing’s', () => {
     const room = [];
     for (const kind of kinds) {

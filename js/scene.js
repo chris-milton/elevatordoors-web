@@ -74,6 +74,8 @@ const Scene = (() => {
   const SlowBehind = 0.054, SlowLap = 0.028;
   // The car door's hangers, behind its panels, begin over the transom's lip.
   const HangerFoot = Hd + Cab.Lip + 0.004;
+  // The sight guard ends under whatever interlock the door has.
+  const GuardTop = Hd - 0.064;
   const Relating = { sheaves: [0.0127, H + 0.0254 + 0.059], y: Hd + 0.07, clip: 0.017, anchor: 43.7 * In };
 
   // ---- How deep they stand. ----
@@ -212,6 +214,7 @@ const Scene = (() => {
         }
       }
 
+      this.guards = [];
       this.hatch = Array.from({ length: kind.panels }, (_, i) => {
         const way = i === 1 && !kind.side ? -1 : 1, along = (from) => way * from, trailing = i === 1 && slow, back = trailing ? behind : 0;
         const panel = new Part(this.root), door = new Part(panel).at(0, 0, -back);
@@ -221,9 +224,11 @@ const Scene = (() => {
         door.put(Stainless, box(a, 0.006, z0, b, Top, z0 + 0.002));
         door.put(Rubber, box(along(0), 0.01, z0 + 0.005, a, Top, z1 - 0.005, 0.0015));
         if (slow && !trailing) door.put(Stainless, box(PW - 0.003, 0.01, Z.hatchReturn, PW, Top, z0 + 0.001));
-        // A stiffener down the leading edge, and the gibs in the sill.
+        // A stiffener down the leading edge, with the sight guard on it up to the interlock,
+        // and the gibs in the sill.
         door.put(DoorPaint, box(along(0.008), 0.03, z1, along(0.034), Hd - 0.02, z1 + 0.0025));
-        for (const y of [0.25, 0.8, 1.35, 1.9]) door.put(Zinc, at(disc(0.0035, 0, 0.002, { segments: 16 }), along(0.021), y, z1 + 0.0025));
+        if (!trailing) this.guards[i] = SightGuard.put(new Part(door), { way, from: 0.012, to: GuardTop, on: z1 + 0.0025, paint: Stainless, bolts: Zinc });
+        else for (const y of [0.25, 0.8, 1.35, 1.9]) door.put(Zinc, at(disc(0.0035, 0, 0.002, { segments: 16 }), along(0.021), y, z1 + 0.0025));
         for (const x of [0.09, PW - 0.09]) door.put(Nylon, box(along(x - 0.03), -0.012, -0.0205, along(x + 0.03), 0.01, -0.0115));
         // The leading panel's inner one stands farther out, clear of the lock
         // box, or of the E5A, or behind the MONXT's roller release.
@@ -919,6 +924,7 @@ const Scene = (() => {
           add('car door', -m.car[1] - PW + 0.08, 0.62 + z, 0.157, 'car');
           add('hoistway door', -m.hatch[1] - PW + 0.05, 0.32, 0);
         }
+        add('sight guard', kind.side ? xh + SightGuard.Edge : -m.hatch[1] - SightGuard.Edge, 1.12, SightGuard.Out);
         if (cab) this.cab.labels(add, z);
       }
       if (this.belt) return out;
